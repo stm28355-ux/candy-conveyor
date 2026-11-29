@@ -12,6 +12,7 @@ export function defaultMeta() {
     wins: 0,
     helpShown: false,
     tipsDone: false, // はじめの案内を出し終えた
+    sound: 0.5, // 音の大きさ（0 で切る）
   };
 }
 

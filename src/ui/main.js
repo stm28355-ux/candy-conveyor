@@ -12,6 +12,7 @@ import { fmt, el } from './format.js';
 import { VERSION } from '../version.js';
 import { loadSave, writeSave, defaultMeta } from './save.js';
 import { Player } from './player.js';
+import * as Sound from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const GROUP_NAMES = { process: '加工', add: '足す', mul: '掛ける', count: '数', near: '隣', grow: '育つ', coin: 'お金', path: '道' };
@@ -28,6 +29,7 @@ const app = {
 };
 
 let player = null;
+Sound.setLevel(app.meta.sound ?? 0.5);
 
 function save() {
   writeSave(app.meta, app.run);
@@ -421,6 +423,7 @@ function buySelected(mode) {
   const before = new Set(R.machines(run).map(({ m }) => m.uid));
   const id = run.shop.offers[app.sel.i].id;
   if (!R.buy(run, app.sel.i, mode)) return;
+  Sound.play(mode === 'merge' || R.machines(run).length === before.size ? 'merge' : 'buy');
   app.meta.seen.m[id] = true;
   const added = R.machines(run).find(({ m }) => !before.has(m.uid));
   const merged = R.machines(run).find(({ m }) => m.id === id);
@@ -520,6 +523,7 @@ function playOrder() {
           const at = uidCell[e.uid];
           if (!at) continue;
           const ce = cellEl(at.r, at.c);
+          Sound.play(e.after > e.before * 1.4 ? 'mul' : 'work');
           ce?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 160 });
           const p = cellCenter(at.r, at.c);
           const grp = MACHINES[at.id].group;
@@ -532,6 +536,7 @@ function playOrder() {
       }
     },
     onShip(v) {
+      Sound.play('ship');
       app.sales += v;
       $('sales').textContent = fmt(app.sales);
     },
@@ -554,6 +559,7 @@ function showResult(before, res) {
   const h = run.history[run.history.length - 1];
   const best = Object.values(res.stats).sort((a, b) => b.gain - a.gain)[0];
   app.preview = null;
+  Sound.play(ok ? 'ok' : 'ng');
   if (ok) {
     const base = BALANCE.coinBase;
     const over = h.coins - base - res.coins;
@@ -882,6 +888,9 @@ function showSettings() {
     el('h3', { text: 'はじめの速さ' }),
     el('p', { class: 'quiet', text: '流すときの速さ。流している間も、×1・×2・×4 で変えられる。' }),
     el('div', { class: 'choice-row' }, [1, 2, 4].map((s) => el('button', { type: 'button', 'data-act': 'set-speed', 'data-v': s, class: meta.speed === s ? 'on' : null, 'aria-pressed': meta.speed === s ? 'true' : 'false' }, `×${s}`))),
+    el('h3', { text: '音' }),
+    el('p', { class: 'quiet', text: '機械が動いたとき・出荷したとき・買ったときの短い音。' }),
+    el('div', { class: 'choice-row' }, [[0, '切る'], [0.25, '小さく'], [0.5, 'ふつう'], [1, '大きく']].map(([v, label]) => el('button', { type: 'button', 'data-act': 'set-sound', 'data-v': v, class: (meta.sound ?? 0.5) === v ? 'on' : null, 'aria-pressed': (meta.sound ?? 0.5) === v ? 'true' : 'false' }, label))),
     el('h3', { text: 'データ' }),
     el('p', { class: 'quiet', text: '開いた工場・★・記録・図鑑・続きの周回を全部消して、はじめからにする。' }),
     el('div', { class: 'choice-row' }, el('button', { type: 'button', 'data-act': 'wipe', class: 'danger' }, 'データを消す')),
@@ -941,7 +950,7 @@ document.addEventListener('click', (ev) => {
     case 'buy-merge': return buySelected('merge');
     case 'buy-new': return buySelected('new');
     case 'sell':
-      if (app.sel?.where === 'floor' && R.sell(run, app.sel.r, app.sel.c)) { app.sel = null; afterChange(); }
+      if (app.sel?.where === 'floor' && R.sell(run, app.sel.r, app.sel.c)) { Sound.play('sell'); app.sel = null; afterChange(); }
       return;
     case 'unsel': app.sel = null; return render();
     case 'close': return closeDialog();
@@ -964,9 +973,16 @@ document.addEventListener('click', (ev) => {
       save();
       renderControls();
       return showSettings();
+    case 'set-sound':
+      app.meta.sound = Number(t.dataset.v);
+      Sound.setLevel(app.meta.sound);
+      Sound.play('buy');
+      save();
+      return showSettings();
     case 'wipe':
       return confirmDialog('データを消す', '開いた工場・★・記録・図鑑・続きの周回が全部消えます。元には戻せません。消しますか？', '消す', () => {
         app.meta = defaultMeta();
+        Sound.setLevel(app.meta.sound);
         app.run = null;
         app.from = null;
         app.bookFactory = null;
