@@ -832,7 +832,7 @@ function showBook(fid, tab) {
         el('span', { class: 'book-icon', html: machineSvg(id, 40) }),
         el('div', {},
           el('b', { text: d.name }), el('span', { class: 'quiet', text: `　${GROUP_NAMES[d.group]}・${RARITY_NAMES[d.rarity]}` }),
-          el('ul', { class: 'lv-list' }, [1, 2, 3].map((lv) => el('li', { text: `Lv${lv}：${d.text(lv, null)}` }))),
+          el('ul', { class: 'lv-list' }, [1, 2, 3].map((lv) => el('li', { text: `Lv${lv}：${d.text(lv, null).replace('（今 ', '（はじめ ')}` }))),
           el('div', { class: 'quiet', text: `使いどころ：${d.why}` }),
         )));
     }
