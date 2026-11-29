@@ -195,6 +195,8 @@ export const STYLES = {
   fan: { fan: 0.3, sign: 0.1 },
   grow: { barrel: 0.3, bell: 0.15 },
   recipe: { mill: 0.1, oven: 0.15, mixer: 0.2, decorator: 0.15, ribbon: 0.1 },
+  ice: { freezer: 0.25, cooler: 0.2, chillShelf: 0.2, iceRoom: 0.2 },
+  choco: { coater: 0.3, temper: 0.2, goldLeaf: 0.2, cooling: 0.15 },
 };
 
 export function playRun(seed, botName = 'smart', opts = {}) {

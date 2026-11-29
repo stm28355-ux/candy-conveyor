@@ -19,7 +19,7 @@ export const FACTORIES = {
     items: [['ice', 4], ['milk', 3], ['sugar', 2], ['berry', 2]],
     machines: [...SHARED, 'fruitShelf', 'whisk', 'freezer', 'shaver', 'churner', 'cooler', 'chillShelf', 'iceRoom', 'frostSign', 'parfaitGlass'],
     rule: 'melt',
-    targets: [[14,25,46],[66,96,170],[240,330,630],[1100,1600,3100],[4900,7300,13000]],
+    targets: [[14,25,46],[66,96,170],[240,330,630],[1000,1450,2300],[4400,6500,9500]],
     rules: ['burnt', 'halfFruit', 'midStop', 'allIce', 'noNear', 'noMul', 'noCount', 'fewer', 'heat'],
     firstRules: ['burnt', 'fewer'],
     next: 'choco',
