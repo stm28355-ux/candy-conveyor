@@ -809,7 +809,7 @@ function showPlan() {
       el('td', { class: 'num', text: String((RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items).length) }),
       el('td', { class: 'num', text: fmt(o.target) }),
       el('td', { class: 'plan-rule', text: o.rule ? `大口：${RULES[o.rule].name}（${ruleText(o.rule, run.factory)}）` : o.theme ? `${itemName(o.theme)}が多め` : '' }),
-      el('td', { class: 'num', text: h ? `${fmt(h.total)} ${h.ok ? '○' : '×'}` : '' }),
+      el('td', { class: 'num nowrap', text: h ? `${fmt(h.total)} ${h.ok ? '○' : '×'}` : '' }),
     );
   });
   openDialog('5日の予定', [
