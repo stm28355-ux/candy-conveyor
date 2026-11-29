@@ -16,6 +16,12 @@ function niceRound(x) {
   return Math.round(x / p) * p;
 }
 
+// ★の倍率：工場ごとに変えられる。1日目は手持ちが少ないので、日を追って倍率まで上げる（B.starRamp）
+export function starMul(f, stars, day) {
+  const m = (f.starMul ?? B.starMul)[stars] ?? 1;
+  return 1 + (m - 1) * (B.starRamp[day - 1] ?? 1);
+}
+
 export function makeOrders(factoryId, stars, seed) {
   const f = FACTORIES[factoryId];
   const R = rng(mixSeed(seed, factoryId, 'orders'));
@@ -31,7 +37,7 @@ export function makeOrders(factoryId, stars, seed) {
       const items = Array.from({ length: n }, () => R.weighted(weights));
       const rule = s === B.ordersPerDay - 1 ? dayRules[d - 1] : null;
       const table = f.targets ?? B.targets;
-      const target = niceRound(table[d - 1][s] * (B.starMul[stars] ?? 1) * (rule ? RULES[rule].mul : 1));
+      const target = niceRound(table[d - 1][s] * starMul(f, stars, d) * (rule ? RULES[rule].mul : 1));
       orders.push({ day: d, slot: s, items, target, rule, theme, factory: factoryId });
     }
   }
