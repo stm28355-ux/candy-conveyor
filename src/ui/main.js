@@ -286,6 +286,24 @@ function renderControls() {
   );
 }
 
+// はじめの案内（最初の周回の始めの3つの店だけ。消せる）
+function tipFor(run) {
+  const meta = app.meta;
+  if (meta.tipsDone) return null;
+  if (run.index >= 3) {
+    meta.tipsDone = true;
+    save();
+    return null;
+  }
+  const machines = run.grid.flat().filter(Boolean).length;
+  const text = run.index === 0 && machines <= 1
+    ? '① 床に名札が1台ある。店の機械を選んで「買う」と、空きマスに入る'
+    : run.index === 0
+      ? '② 見込みの売上が目標に届いたら「流す」。マスを押してから別のマスを押すと並べ替え（無料）'
+      : '③ 届けるとコインが入り、店が変わる。機械のくわしい説明は メニュー → 図鑑';
+  return el('span', { class: 'grow tip' }, el('span', { text }), el('button', { type: 'button', class: 'tip-off', 'data-act': 'tips-off', title: '案内を消す' }, '案内を消す'));
+}
+
 function renderShop() {
   const shopEl = $('shop');
   shopEl.replaceChildren();
@@ -297,7 +315,7 @@ function renderShop() {
   const shop = run.shop;
   const head = el('div', { class: 'shop-head' },
     el('b', { text: '店' }),
-    el('span', { class: 'grow quiet', text: '機械を選ぶと右に説明と「買う」が出ます。買った機械は床の空きマスに入ります' }),
+    tipFor(run) ?? el('span', { class: 'grow quiet', text: '機械を選ぶと右に説明と「買う」が出ます。買った機械は床の空きマスに入ります' }),
     el('button', { type: 'button', 'data-act': 'reroll', disabled: app.playing || run.coins < R.rerollCost(run), title: '店の機械を全部変える' }, `入れ替え（${R.rerollCost(run)}）`),
     shop.widen
       ? el('button', { type: 'button', 'data-act': 'widen', disabled: app.playing || run.coins < shop.widen.price, title: '床に1列（3マス）足す' }, `床を広げる（${shop.widen.price}）`)
@@ -660,14 +678,49 @@ function showTitle() {
   openDialog('Candy Conveyor', body, foot, { noClose: !app.run });
 }
 
+// 遊び方の図：3×3 の床。mode 'line' はラインの順番、'near' は真ん中の機械の上下左右
+function helpFigure(mode) {
+  const S = 44, G = 6, X0 = 46, Y0 = 8;
+  const pos = (r, c) => [X0 + c * (S + G), Y0 + r * (S + G)];
+  const cells = pathCells(3, 3);
+  let svg = `<svg class="help-fig" viewBox="0 0 250 166" width="250" height="166" role="img" aria-label="${mode === 'line' ? 'ラインの順番の図' : '隣の図'}">`;
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const [x, y] = pos(r, c);
+    const n = indexOf(r, c, 3) + 1;
+    const center = r === 1 && c === 1;
+    const near = Math.abs(r - 1) + Math.abs(c - 1) === 1;
+    const fill = mode === 'near' && center ? 'var(--accent2)' : mode === 'near' && near ? 'var(--accent)' : 'var(--floor2)';
+    svg += `<rect x="${x}" y="${y}" width="${S}" height="${S}" rx="6" fill="${fill}"/>`;
+    svg += `<text x="${x + S - 5}" y="${y + 13}" text-anchor="end" font-size="11" fill="var(--ink)">${n}</text>`;
+  }
+  if (mode === 'line') {
+    const pts = cells.map(({ r, c }) => pos(r, c).map((v) => v + S / 2));
+    const first = pts[0], last = pts[pts.length - 1];
+    const all = [[first[0] - S / 2 - 14, first[1]], ...pts, [last[0] + S / 2 + 14, last[1]]];
+    svg += `<polyline points="${all.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--text)" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4" opacity="0.85"/>`;
+    svg += `<text x="4" y="${first[1] - 10}" font-size="11" fill="var(--sub)">入口</text>`;
+    svg += `<text x="246" y="${last[1] - 10}" text-anchor="end" font-size="11" fill="var(--sub)">出荷口</text>`;
+  } else {
+    const [cx, cy] = pos(1, 1).map((v) => v + S / 2);
+    for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const x2 = cx + dc * (S / 2 + G + 10), y2 = cy + dr * (S / 2 + G + 10);
+      const x1 = cx + dc * 12, y1 = cy + dr * 12;
+      svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>`;
+    }
+  }
+  return el('div', { class: 'help-fig-wrap', html: svg + '</svg>' });
+}
+
 function showHelp() {
   openDialog('遊び方', [
     el('h3', { text: '目当て' }),
     el('p', { text: '5日 × 3つの注文を、目標の売上に届けると勝ち。1日の3つ目は「大口の注文」で、目標が高く、決まりが1つある。5日分の大口の決まりは「5日の予定」でいつでも見られる。' }),
     el('h3', { text: '流れ方' }),
     el('p', { text: '材料は入口から1つずつ入り、へびの形のラインを進む（マスの右上の数がラインの順番）。品が機械のマスに入ると、その機械が働く。出荷口に着いた品の値が売上になる。流れ方は毎回同じ。' }),
+    el('div', { class: 'help-figs' }, helpFigure('line'), el('p', { class: 'quiet', text: '床が3×3 のとき。品は 1→2→…→9 の順に通る。床を広げると列が増え、ラインも長くなる。' })),
     el('h3', { text: '機械' }),
     el('p', { text: '加工（材料をお菓子に変える）・足す・掛ける・数（分ける・まとめる）・隣（上下左右の機械に効く）・育つ・お金・道（戻す）がある。隣はラインの順ではなく床の上下左右。' }),
+    el('div', { class: 'help-figs' }, helpFigure('near'), el('p', { class: 'quiet', text: '真ん中（5）の隣は 2・4・6・8。ラインでは離れた 2 と 8 も隣になる。' })),
     el('p', { text: '同じ機械を買うと合体して Lv が上がる（最大 Lv3）。別に置くこともできる。' }),
     el('h3', { text: '店とコイン' }),
     el('p', { text: '注文を届けるとコインがもらえる（基本5、目標を越えた分も）。店では機械を買う・売る（半値）・入れ替え・床を広げる（列を足す）ができる。並べ替えはいつでも無料。' }),
@@ -904,6 +957,7 @@ document.addEventListener('click', (ev) => {
     case 'book': return showBook(t.dataset.factory, t.dataset.tab);
     case 'records': return showRecords();
     case 'settings': return showSettings();
+    case 'tips-off': app.meta.tipsDone = true; save(); return render();
     case 'set-speed':
       app.meta.speed = Number(t.dataset.v);
       save();

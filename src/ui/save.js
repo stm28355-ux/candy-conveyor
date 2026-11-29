@@ -11,6 +11,7 @@ export function defaultMeta() {
     runs: 0,
     wins: 0,
     helpShown: false,
+    tipsDone: false, // はじめの案内を出し終えた
   };
 }
 

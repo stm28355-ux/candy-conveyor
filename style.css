@@ -213,3 +213,14 @@ button.on { background: var(--accent2); }
 .book-chips .chip { display: inline-flex; align-items: center; gap: 4px; background: var(--panel2); border-radius: 8px; padding: 2px 8px 2px 2px; font-size: 13px; }
 button.danger { color: #a02c2c; border-color: #a02c2c; }
 .dialog-body h3 { margin: 10px 0 4px; font-size: 15px; }
+.help-figs { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 4px 0 8px; }
+.help-figs p { flex: 1; min-width: 160px; margin: 0; }
+.help-fig { display: block; max-width: 100%; height: auto; }
+.shop-head .tip { display: flex; align-items: center; gap: 8px; background: var(--accent2); color: var(--ink); border-radius: 8px; padding: 2px 4px 2px 10px; font-size: 13px; min-width: 0; }
+.shop-head .tip > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shop-head .tip .tip-off { font-size: 12px; padding: 2px 8px; min-width: 0; }
+@media (max-width: 860px) {
+  .shop-head { flex-wrap: wrap; height: auto; }
+  .shop-head .grow.tip { display: flex; flex-basis: 100%; order: 9; }
+  .shop-head .tip > span { white-space: normal; }
+}
