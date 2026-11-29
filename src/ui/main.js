@@ -3,7 +3,7 @@ import * as R from '../core/run.js';
 import { runOrder } from '../core/sim.js';
 import { pathCells, indexOf, ROWS } from '../core/line.js';
 import { MACHINES, machineText } from '../data/machines.js';
-import { ITEMS, itemName, TAG_NAMES } from '../data/items.js';
+import { ITEMS, itemName, MIX_RECIPES } from '../data/items.js';
 import { RULES } from '../data/rules.js';
 import { FACTORIES } from '../data/factories.js';
 import { BALANCE } from '../data/balance.js';
@@ -118,7 +118,6 @@ function renderTop() {
     el('span', { class: 'chip', text: `${FACTORIES[run.factory].name} ★${run.stars}` }),
     el('span', { class: 'chip', text: `${o ? o.day : BALANCE.days}日目 / ${BALANCE.days}` }),
     el('span', { class: 'chip', text: `注文 ${o ? o.slot + 1 : 3} / 3` }),
-    el('span', { class: 'quiet', text: `種 ${run.seed}` }),
   );
   $('coins').textContent = `コイン ${app.playing ? app.playingInfo.coins : run.coins}`;
 }
@@ -130,7 +129,7 @@ function renderOrder() {
   if (!run) return;
   const o = app.playing ? app.playingInfo.order : R.currentOrder(run);
   if (!o) return;
-  const items = RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items;
+  const items = shownItems(o);
   const big = !!o.rule;
   const main = el('div', { class: 'order-main' },
     el('div', { class: 'order-title' },
@@ -157,6 +156,13 @@ function renderOrder() {
     );
   }
   bar.append(main, target, ruleBox);
+}
+
+// 見せる材料の並び（小麦だけ・品薄・焦げた2個 などの決まりも入れる）
+function shownItems(o) {
+  let items = RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items.slice();
+  if (o.rule === 'burnt') items = items.map((k, i) => (i < 2 ? 'burnt' : k));
+  return items;
 }
 
 function offCells(run, o) {
@@ -197,7 +203,7 @@ function renderFloor() {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < cols; c++) {
       const m = run.grid[r][c];
-      const cell = el('div', { class: 'cell', 'data-r': r, 'data-c': c, title: m ? MACHINES[m.id].name : '空きマス' });
+      const cell = el('div', { class: 'cell', 'data-r': r, 'data-c': c, title: m ? `${MACHINES[m.id].name} Lv${m.lv}：${machineText(m)}` : '空きマス' });
       if (m) {
         cell.classList.add('has');
         cell.innerHTML = machineSvg(m.id, 56);
@@ -217,10 +223,30 @@ function renderFloor() {
   }
 }
 
+// この工場で作れる混ぜ鍋のレシピ（材料と、加工の機械が作る物から辿る）
+const MAKES = { mill: ['flour'], oven: ['bread', 'cookie', 'roastBerry'], whisk: ['cream'], churner: ['icecream'], shaver: ['shaved'], roaster: ['roasted', 'crushed'], chocoPot: ['choco'] };
+function recipesFor(factory) {
+  const f = FACTORIES[factory];
+  const have = new Set(f.items.map(([k]) => k));
+  for (const id of f.machines) for (const k of MAKES[id] ?? []) have.add(k);
+  let grew = true;
+  const list = [];
+  while (grew) {
+    grew = false;
+    for (const r of MIX_RECIPES) {
+      if (have.has(r.a) && have.has(r.b) && !list.includes(r)) {
+        list.push(r);
+        if (!have.has(r.out)) { have.add(r.out); grew = true; }
+      }
+    }
+  }
+  return list.map((r) => `${itemName(r.a)}＋${itemName(r.b)}→${itemName(r.out)}`).join('、');
+}
+
 function computePreview() {
   const run = app.run;
   const o = run && R.currentOrder(run);
-  app.preview = o ? runOrder({ grid: run.grid, items: o.items, rule: o.rule }) : null;
+  app.preview = o ? runOrder({ grid: run.grid, items: o.items, rule: o.rule, factory: o.factory }) : null;
 }
 
 function renderSides() {
@@ -228,8 +254,8 @@ function renderSides() {
   const o = run && (app.playing ? app.playingInfo.order : R.currentOrder(run));
   const box = $('hopper-box');
   if (!app.playing) {
-    box.innerHTML = o ? itemSvg((RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items)[0], 40) : '';
-    $('hopper-left').textContent = o ? `材料 ${(RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items).length}個` : '';
+    box.innerHTML = o ? itemSvg(shownItems(o)[0], 40) : '';
+    $('hopper-left').textContent = o ? `材料 ${shownItems(o).length}個` : '';
     const last = run?.history[run.history.length - 1];
     $('sales').textContent = last ? fmt(last.total) : '0';
     $('sales-target').textContent = last ? '前の注文の売上' : '';
@@ -271,8 +297,8 @@ function renderShop() {
   const shop = run.shop;
   const head = el('div', { class: 'shop-head' },
     el('b', { text: '店' }),
-    el('span', { class: 'grow quiet', text: '品を選ぶと右に説明が出ます。買った機械は床の空きマスに入ります' }),
-    el('button', { type: 'button', 'data-act': 'reroll', disabled: app.playing || run.coins < R.rerollCost(run), title: '店の品を全部変える' }, `入れ替え（${R.rerollCost(run)}）`),
+    el('span', { class: 'grow quiet', text: '機械を選ぶと右に説明と「買う」が出ます。買った機械は床の空きマスに入ります' }),
+    el('button', { type: 'button', 'data-act': 'reroll', disabled: app.playing || run.coins < R.rerollCost(run), title: '店の機械を全部変える' }, `入れ替え（${R.rerollCost(run)}）`),
     shop.widen
       ? el('button', { type: 'button', 'data-act': 'widen', disabled: app.playing || run.coins < shop.widen.price, title: '床に1列（3マス）足す' }, `床を広げる（${shop.widen.price}）`)
       : el('span', { class: 'quiet', text: run.cols >= 6 ? '床はいちばん広い' : '床は広げた' }),
@@ -312,6 +338,7 @@ function renderDetail() {
       el('h3', {}, el('span', { text: `${d.name} Lv${m.lv}` }), el('span', { class: 'grp', text: GROUP_NAMES[d.group] })),
       el('p', { text: machineText(m) }),
       el('p', { class: 'why', text: `使いどころ：${d.why}` }),
+      m.id === 'mixer' ? el('p', { class: 'quiet', text: `レシピ：${recipesFor(run.factory)}` }) : null,
       st ? el('p', { class: 'quiet', text: `この注文での見込み：${st.triggers}回動いて ${st.gain > 0 ? '+' + fmt(st.gain) : '値は変えない'}` }) : null,
       el('p', { class: 'quiet', text: `ライン ${indexOf(sel.r, sel.c, run.cols) + 1}番目。ほかのマスを押すと入れ替え（ドラッグでも動かせる）` }),
       el('div', { class: 'row' },
@@ -343,10 +370,10 @@ function renderDetail() {
   }
   box.append(
     el('h3', { text: '手順' }),
-    el('p', { text: '1. 店で機械を買う（買うと床に入る）' }),
+    el('p', { text: '1. 店の機械を選び、ここに出る「買う」を押す（床の空きマスに入る）' }),
     el('p', { text: '2. 機械を押して、ほかのマスを押すと入れ替え。見込みの売上がすぐ変わる' }),
     el('p', { text: '3. 「流す」で注文の材料が入口から流れる。目標に届けば次の注文へ' }),
-    el('p', { class: 'quiet', text: 'マスの右下の数は、その機械がこの注文で足す見込み。左上の数はラインの順番' }),
+    el('p', { class: 'quiet', text: 'マスの右下の数は、その機械がこの注文で足す見込み。右上の数はラインの順番' }),
   );
 }
 
@@ -412,6 +439,10 @@ function setupDrag() {
       drag.ghost.style.top = `${ev.clientY - 28}px`;
     }
   });
+  window.addEventListener('pointercancel', () => {
+    if (drag?.ghost) drag.ghost.remove();
+    drag = null;
+  });
   window.addEventListener('pointerup', (ev) => {
     if (!drag) return;
     const d = drag;
@@ -440,6 +471,8 @@ function playOrder() {
   if (!o || app.playing) return;
   const before = { grid: run.grid, order: o, coins: run.coins, cols: run.cols };
   const res = R.play(run, { record: true });
+  recordEnd(run);
+  save();
   for (const k of Object.keys(ITEMS)) if (res.events.some((e) => e.kind === k)) app.meta.seen.i[k] = true;
   // 周回の中の働き（一番働いた機械に使う）
   run.uiStats = run.uiStats ?? {};
@@ -477,7 +510,7 @@ function playOrder() {
           const p = cellCenter(at.r, at.c);
           const grp = MACHINES[at.id].group;
           if (e.kind !== e.kindBefore && !e.held) player.pop(itemName(e.kind), p.x, p.y - 18, 'kind');
-          if (e.after > e.before) {
+          if (e.after > e.before && !MACHINES[at.id].hold) {
             const mul = grp === 'mul' || (grp === 'count' && e.kind === 'box');
             player.pop(mul ? `×${(e.after / Math.max(1, e.before)).toFixed(1).replace(/\.0$/, '')}` : `+${fmt(e.after - e.before)}`, p.x, p.y, mul ? 'mul' : '');
           }
@@ -520,19 +553,20 @@ function showResult(before, res) {
       ),
       best && best.gain > 0 ? el('p', { text: `一番働いた機械：${MACHINES[best.id].name}（+${fmt(best.gain)}）` }) : null,
       run.result === 'won' ? el('p', { text: '5日分の注文を全部届けた！' }) : el('p', { class: 'quiet', text: '次は店で機械を買って、並べ直す' }),
-    ], [el('button', { type: 'button', class: 'big', 'data-act': run.result === 'won' ? 'end' : 'close' }, run.result === 'won' ? 'まとめを見る' : '店へ')]);
+    ], [el('button', { type: 'button', class: 'big', 'data-act': run.result === 'won' ? 'end' : 'close' }, run.result === 'won' ? 'まとめを見る' : '店へ')], { noClose: true });
   } else {
     openDialog(`${o.day}日目・${o.slot + 1}つ目の注文：届かなかった`, [
       el('div', { class: 'result-big ng', text: `${fmt(res.total)} / ${fmt(o.target)}` }),
       el('p', { text: 'ここで周回は終わり。' }),
-    ], [el('button', { type: 'button', class: 'big', 'data-act': 'end' }, 'まとめを見る')]);
+    ], [el('button', { type: 'button', class: 'big', 'data-act': 'end' }, 'まとめを見る')], { noClose: true });
   }
   save();
 }
 
-function showEnd() {
-  const run = app.run;
-  const won = run.result === 'won';
+// 周回が終わったときの記録（流した直後に1回だけ書く。再読み込みしても★や記録が残るように）
+function recordEnd(run) {
+  if (!run.result || run.recorded) return;
+  run.recorded = true;
   const meta = app.meta;
   meta.runs++;
   const reached = run.history.filter((h) => h.ok).length;
@@ -541,11 +575,21 @@ function showEnd() {
   const key = `${run.factory}-${run.stars}`;
   const prevBest = meta.best[key];
   if (!prevBest || reached > prevBest.reached || (reached === prevBest.reached && bestTotal > prevBest.total)) meta.best[key] = { reached, total: bestTotal, day: lastDay };
-  if (won) {
+  if (run.result === 'won') {
     meta.wins++;
     meta.cleared[run.factory] = Math.max(meta.cleared[run.factory] ?? 0, run.stars);
     meta.unlocked[run.factory] = Math.min(3, Math.max(meta.unlocked[run.factory] ?? 1, run.stars + 1));
+    const next = FACTORIES[run.factory].next;
+    if (next) meta.unlocked[next] = Math.max(meta.unlocked[next] ?? 0, 1);
   }
+}
+
+function showEnd() {
+  const run = app.run;
+  if (!run) return showTitle();
+  recordEnd(run);
+  const won = run.result === 'won';
+  const reached = run.history.filter((h) => h.ok).length;
   const top = Object.entries(run.uiStats ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
   const rows = run.history.map((h) => el('tr', {}, el('td', { text: `${h.day}日目・${h.slot + 1}` }), el('td', { class: 'num', text: fmt(h.total) }), el('td', { class: 'num', text: fmt(h.target) }), el('td', { text: h.ok ? '○' : '×' })));
   const finished = run;
@@ -554,9 +598,10 @@ function showEnd() {
   openDialog(won ? '周回のまとめ：全部届けた！' : '周回のまとめ', [
     el('p', { text: `${FACTORIES[finished.factory].name} ★${finished.stars}：届けた注文 ${reached} / 15` }),
     won && finished.stars < 3 ? el('p', { text: `★${finished.stars + 1} が開いた（目標が上がる）` }) : null,
+    won && FACTORIES[finished.factory].next ? el('p', { text: `${FACTORIES[FACTORIES[finished.factory].next].name}が開いた` }) : null,
     top.length ? el('p', { text: `よく働いた機械：${top.map(([id, g]) => `${MACHINES[id].name}（+${fmt(g)}）`).join('、')}` }) : null,
     el('table', {}, el('tr', {}, el('th', { text: '注文' }), el('th', { class: 'num', text: '売上' }), el('th', { class: 'num', text: '目標' }), el('th', { text: '' })), rows),
-  ], [el('button', { type: 'button', class: 'big', 'data-act': 'title' }, 'タイトルへ')]);
+  ], [el('button', { type: 'button', class: 'big', 'data-act': 'title' }, 'タイトルへ')], { noClose: true });
 }
 
 // ───── ダイアログ ─────
@@ -572,10 +617,21 @@ function openDialog(title, body, foot = [], opts = {}) {
 function closeDialog() {
   $('dialog-back').hidden = true;
   $('dialog').dataset.kind = '';
-  if (app.run && !app.run.result) {
-    computePreview();
-    render();
-  }
+  app.confirm = null;
+  if (app.playing) return;
+  if (app.run?.result) return showEnd(); // 終わった周回はまとめへ
+  if (!app.run) return showTitle(); // 周回がなければタイトルへ
+  computePreview();
+  render();
+}
+
+// 確かめのダイアログ（はい で onOk）
+function confirmDialog(title, text, okLabel, onOk) {
+  openDialog(title, [el('p', { text })], [
+    el('button', { type: 'button', 'data-act': 'close' }, 'やめておく'),
+    el('button', { type: 'button', class: 'big', 'data-act': 'confirm-ok' }, okLabel),
+  ]);
+  app.confirm = onOk;
 }
 
 function showTitle() {
@@ -608,7 +664,7 @@ function showHelp() {
     el('h3', { text: '目当て' }),
     el('p', { text: '5日 × 3つの注文を、目標の売上に届けると勝ち。1日の3つ目は「大口の注文」で、目標が高く、決まりが1つある。5日分の大口の決まりは「5日の予定」でいつでも見られる。' }),
     el('h3', { text: '流れ方' }),
-    el('p', { text: '材料は入口から1つずつ入り、へびの形のラインを進む（マスの左上の数がラインの順番）。品が機械のマスに入ると、その機械が働く。出荷口に着いた品の値が売上になる。流れ方は毎回同じ。' }),
+    el('p', { text: '材料は入口から1つずつ入り、へびの形のラインを進む（マスの右上の数がラインの順番）。品が機械のマスに入ると、その機械が働く。出荷口に着いた品の値が売上になる。流れ方は毎回同じ。' }),
     el('h3', { text: '機械' }),
     el('p', { text: '加工（材料をお菓子に変える）・足す・掛ける・数（分ける・まとめる）・隣（上下左右の機械に効く）・育つ・お金・道（戻す）がある。隣はラインの順ではなく床の上下左右。' }),
     el('p', { text: '同じ機械を買うと合体して Lv が上がる（最大 Lv3）。別に置くこともできる。' }),
@@ -634,7 +690,7 @@ function showPlan() {
     );
   });
   openDialog('5日の予定', [
-    el('p', { class: 'quiet', text: '注文の材料の数・目標・大口の決まりは、周回の始めから決まっている。' }),
+    el('p', { class: 'quiet', text: `注文の材料の数・目標・大口の決まりは、周回の始めから決まっている（周回の番号 ${run.seed}）。` }),
     el('table', {}, el('tr', {}, el('th', { text: '注文' }), el('th', { class: 'num', text: '材料' }), el('th', { class: 'num', text: '目標' }), el('th', { text: '決まり・材料' }), el('th', { class: 'num', text: '結果' })), rows),
   ], [el('button', { type: 'button', 'data-act': 'close' }, '閉じる')]);
 }
@@ -674,12 +730,27 @@ document.addEventListener('click', (ev) => {
   }
   if (t.dataset.offer !== undefined) {
     app.sel = { where: 'shop', i: Number(t.dataset.offer) };
-    return render();
+    render();
+    if (window.innerWidth <= 860) $('detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
   }
   const act = t.dataset.act;
   const run = app.run;
+  if (app.playing && !['skip', 'help', 'close'].includes(act)) return;
   switch (act) {
-    case 'play': return playOrder();
+    case 'confirm-ok': {
+      const fn = app.confirm;
+      app.confirm = null;
+      $('dialog-back').hidden = true;
+      return fn?.();
+    }
+    case 'play': {
+      const o = R.currentOrder(run);
+      if (o && app.preview && app.preview.total < o.target) {
+        return confirmDialog('目標に届きません', `見込みの売上 ${fmt(app.preview.total)} は目標 ${fmt(o.target)} に届きません。流れ方は毎回同じなので、流すとこの周回は終わります。`, '流して終える', playOrder);
+      }
+      return playOrder();
+    }
     case 'skip': return player?.skip();
     case 'reroll': if (R.reroll(run)) { app.sel = null; afterChange(); } return;
     case 'widen': if (R.widen(run)) afterChange(); return;
@@ -693,14 +764,21 @@ document.addEventListener('click', (ev) => {
     case 'end': return showEnd();
     case 'title': return showTitle();
     case 'continue': return closeDialog();
-    case 'start': return startRun(t.dataset.factory, Number(t.dataset.stars));
+    case 'start': {
+      const fac = t.dataset.factory;
+      const st = Number(t.dataset.stars);
+      if (app.run && !app.run.result) return confirmDialog('新しくはじめる', '今の周回は消えます（記録は残りません）。新しくはじめますか？', 'はじめる', () => startRun(fac, st));
+      return startRun(fac, st);
+    }
     case 'help': return showHelp();
     case 'plan': return showPlan();
     case 'menu': return showMenu();
     case 'giveup':
-      app.run = null;
-      save();
-      return showTitle();
+      return confirmDialog('この周回をやめる', '今の周回は消えます（記録は残りません）。やめますか？', 'やめる', () => {
+        app.run = null;
+        save();
+        showTitle();
+      });
     default:
   }
 });

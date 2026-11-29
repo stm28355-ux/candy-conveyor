@@ -12,12 +12,12 @@ const allCells = (grid) => {
 };
 
 export function totalOn(grid, order) {
-  return runOrder({ grid, items: order.items, rule: order.rule }).total;
+  return runOrder({ grid, items: order.items, rule: order.rule, factory: order.factory }).total;
 }
 
 // コインの見込み（貯金箱など）も少し数える：1コイン ≒ 売上の2%
 function coinsOn(grid, order) {
-  return runOrder({ grid, items: order.items, rule: order.rule }).coins;
+  return runOrder({ grid, items: order.items, rule: order.rule, factory: order.factory }).coins;
 }
 
 const swap = (g, a, b) => {
@@ -75,7 +75,7 @@ const util = (total, target) => Math.log(Math.max(0.05, Math.min(total / target,
 function score(run, grid, look, lookBig = 0) {
   const o1 = run.orders[run.index];
   const o2 = run.orders[run.index + 1];
-  const r1 = runOrder({ grid, items: o1.items, rule: o1.rule });
+  const r1 = runOrder({ grid, items: o1.items, rule: o1.rule, factory: o1.factory });
   let s = util(r1.total, o1.target) + 0.02 * r1.coins;
   if (look > 0 && o2) s += look * util(totalOn(grid, o2), o2.target);
   if (lookBig > 0 && !o1.rule) {

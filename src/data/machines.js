@@ -6,6 +6,7 @@
 // hold：ためる機械（enter は1回だけ呼ばれ、times を受け取る）
 // endOrder(m, api)：注文の終わり（育つ・コイン）
 import { ITEMS, findRecipe } from './items.js';
+import { MACHINES2 } from './machines2.js';
 
 const L = (arr, lv) => arr[Math.min(lv, arr.length) - 1];
 const has = (t, tag) => t.tags.includes(tag);
@@ -251,6 +252,8 @@ export const MACHINES = {
     enter(t, m, api) { api.back(t, m, L(this.nums.back, m.lv)); },
   },
 };
+
+Object.assign(MACHINES, MACHINES2);
 
 export const MACHINE_IDS = Object.keys(MACHINES);
 

@@ -152,3 +152,40 @@ test('どの機械にも名前・説明・理由がある', () => {
 test('レシピの品は全部ある', () => {
   for (const r of MIX_RECIPES) for (const k of [r.a, r.b, r.out]) assert.ok(ITEMS[k], k);
 });
+
+test('氷菓子の工場：冷たい品は進むごとに溶け、保冷の品は溶けない', () => {
+  const g = () => lineGrid(2, [M('tag', 3), M('tag', 3), M('tag', 3), M('freezer')]);
+  assert.equal(runOrder({ grid: g(), items: ['milk'], factory: 'bake' }).total, 15);
+  // 15 → 14 → 13 → 12（3回動いて出荷）
+  assert.equal(runOrder({ grid: g(), items: ['milk'], factory: 'ice' }).total, 12);
+  const kept = lineGrid(2, [M('tag', 3), M('tag', 3), M('tag', 3), M('freezer'), M('cooler')]);
+  // 15 → 14（保冷箱へ動く）→ 保冷 ＋2 ＝ 16 → もう溶けない
+  assert.equal(runOrder({ grid: kept, items: ['milk'], factory: 'ice' }).total, 16);
+});
+
+test('チョコレートの工場：層は売るときに掛かる', () => {
+  const r = runOrder({ grid: lineGrid(2, [M('coater'), M('coater')]), items: ['sugar'], factory: 'choco' });
+  assert.equal(r.total, (1 + 2 + 2) * 2);
+});
+
+test('かき氷機は氷を2つに分け、どちらにも足す', () => {
+  const r = runOrder({ grid: lineGrid(2, [M('shaver')]), items: ['ice'], factory: 'bake' });
+  assert.equal(r.shippedCount, 2);
+  assert.equal(r.total, 2 * (1 + 2));
+});
+
+test('印をつける機械は、まとめた品の印を消さない', () => {
+  // 小麦3個→石臼→かまど→箱詰め（焼き の印つき）→砂糖ふりかけ（甘い を足す）→焼き印（焼き に＋6）
+  const base = [M('mill'), M('oven'), M('boxer'), M('brand')];
+  const withSugar = [M('mill'), M('oven'), M('boxer'), M('sprinkler'), M('brand')];
+  const a = runOrder({ grid: lineGrid(3, base), items: ['wheat', 'wheat', 'wheat'] }).total;
+  const b = runOrder({ grid: lineGrid(3, withSugar), items: ['wheat', 'wheat', 'wheat'] }).total;
+  assert.ok(b >= a, `${b} >= ${a}`);
+});
+
+test('かき氷機は、型抜きで分けた氷を分け直さない', () => {
+  const r = runOrder({ grid: lineGrid(2, [M('cutter'), M('shaver')]), items: ['ice'] });
+  assert.equal(r.shippedCount, 2);
+  // 1 → 60% 切り上げ 1 ×2 → それぞれかき氷 ＋2
+  assert.equal(r.total, 2 * 3);
+});

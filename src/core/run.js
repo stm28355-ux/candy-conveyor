@@ -30,8 +30,9 @@ export function makeOrders(factoryId, stars, seed) {
       const weights = f.items.map(([k, w]) => [k, k === theme ? w * 3 : w]);
       const items = Array.from({ length: n }, () => R.weighted(weights));
       const rule = s === B.ordersPerDay - 1 ? dayRules[d - 1] : null;
-      const target = niceRound(B.targets[d - 1][s] * (B.starMul[stars] ?? 1) * (rule ? RULES[rule].mul : 1));
-      orders.push({ day: d, slot: s, items, target, rule, theme });
+      const table = f.targets ?? B.targets;
+      const target = niceRound(table[d - 1][s] * (B.starMul[stars] ?? 1) * (rule ? RULES[rule].mul : 1));
+      orders.push({ day: d, slot: s, items, target, rule, theme, factory: factoryId });
     }
   }
   return orders;
@@ -188,7 +189,7 @@ export function coinsFor(total, target) {
 export function play(run, opts = {}) {
   const order = currentOrder(run);
   if (!order || run.result) return null;
-  const res = runOrder({ grid: run.grid, items: order.items, rule: order.rule }, opts);
+  const res = runOrder({ grid: run.grid, items: order.items, rule: order.rule, factory: order.factory }, opts);
   // 床は育った状態に（paid などは元の物を残す）
   run.grid = run.grid.map((row, r) => row.map((m, c) => (m ? { ...m, state: res.gridAfter[r][c].state } : null)));
   const ok = res.total >= order.target || opts.noFail === true; // noFail は釣り合いを測る道具だけが使う

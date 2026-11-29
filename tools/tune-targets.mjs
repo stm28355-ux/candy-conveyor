@@ -4,6 +4,7 @@
 import { playRun } from '../src/core/bot.js';
 import { runOrder } from '../src/core/sim.js';
 import { BALANCE } from '../src/data/balance.js';
+import { FACTORIES } from '../src/data/factories.js';
 
 const args = process.argv.slice(2);
 const arg = (k, d) => {
@@ -15,6 +16,7 @@ const bot = arg('bot', 'simple');
 const qreg = Number(arg('qreg', 0.05));
 const qbig = Number(arg('qbig', 0.12));
 const stars = Number(arg('stars', 1));
+const factory = arg('factory', 'bake');
 
 const totals = Array.from({ length: 15 }, () => []);
 const plain = Array.from({ length: 15 }, () => []);
@@ -24,13 +26,13 @@ const ruleRatio = {};
 import * as R from '../src/core/run.js';
 import { shopTurn, BOTS } from '../src/core/bot.js';
 for (let k = 0; k < N; k++) {
-  const run = R.newRun({ seed: 5000 + k, stars });
+  const run = R.newRun({ seed: 5000 + k, stars, factory });
   while (!run.result) {
     shopTurn(run, BOTS[bot]);
     const o = R.currentOrder(run);
     const i = run.index;
     if (o.rule) {
-      const without = runOrder({ grid: run.grid, items: o.items, rule: null }).total;
+      const without = runOrder({ grid: run.grid, items: o.items, rule: null, factory: o.factory }).total;
       plain[i].push(without);
     }
     const res = R.play(run, { noFail: true });
@@ -66,6 +68,6 @@ for (let d = 0; d < 5; d++) {
   }
   table.push(row);
 }
-console.log('今の目標', JSON.stringify(BALANCE.targets));
+console.log('今の目標', JSON.stringify(FACTORIES[factory].targets ?? BALANCE.targets));
 console.log('案（大口は決まりなしの値。決まりの重さを掛けて使う）', JSON.stringify(table));
 console.log('売上の中央値', totals.map((a) => med(a)).join(' '));

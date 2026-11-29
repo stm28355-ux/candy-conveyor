@@ -103,6 +103,19 @@ export class Player {
       const at = t.pos + (to - t.pos) * ease(f);
       this.put(t.id, t.kind, t.value, at, false, 1 - f * 0.9);
     }
+    // 同じ場所にいる品は横にずらす（型抜きで分けた品が1個に見えないように）
+    const groups = new Map();
+    for (const [id, e] of this.els) {
+      if (!e.isConnected || e.style.opacity === '0') continue;
+      const k = Math.round(Number(e.dataset.at) * 2);
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push([id, e]);
+    }
+    for (const list of groups.values()) {
+      if (list.length < 2) { list[0][1].style.marginLeft = ''; continue; }
+      list.sort((a, b) => a[0] - b[0]);
+      list.forEach(([, e], i) => { e.style.marginLeft = `${-20 + (i - (list.length - 1) / 2) * 14}px`; });
+    }
     for (const [id, e] of this.els) {
       if (!seen.has(id) && !prevMap.has(id)) {
         e.remove();
@@ -129,6 +142,7 @@ export class Player {
       e.dataset.v = v;
       e.querySelector('.val').textContent = v;
     }
+    e.dataset.at = String(at);
     const { x, y } = this.pointAt(at);
     e.style.transform = `translate(${x}px, ${y}px)`;
     e.style.opacity = String(alpha);

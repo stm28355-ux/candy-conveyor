@@ -5,6 +5,8 @@ import { pathCells, neighbors } from './line.js';
 import { MACHINES } from '../data/machines.js';
 import { ITEMS } from '../data/items.js';
 import { RULES } from '../data/rules.js';
+import { FACTORIES } from '../data/factories.js';
+import { FACTORY_RULES } from '../data/factoryRules.js';
 
 const MAX_TICKS = 3000;
 
@@ -17,7 +19,7 @@ export function cloneGrid(grid) {
   return grid.map((row) => row.map((m) => (m ? { ...m, state: { ...(m.state || {}) } } : null)));
 }
 
-export function runOrder({ grid, items, rule = null }, opts = {}) {
+export function runOrder({ grid, items, rule = null, factory = 'bake' }, opts = {}) {
   const record = opts.record === true;
   const rows = grid.length;
   const cols = grid[0].length;
@@ -25,6 +27,8 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
   const L = path.length;
   const g = grid.map((row) => row.map((m) => (m ? { ...m, state: { ...(m.state || {}) }, run: {} } : null)));
   const ruleDef = rule ? RULES[rule] : null;
+  const fr = FACTORY_RULES[FACTORIES[factory]?.rule] ?? null; // 工場の決まり（溶ける・層）
+  const ctx = { heat: ruleDef?.heat === true };
 
   const isOff = (r, c) => {
     const m = g[r][c];
@@ -83,10 +87,11 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
     addTag(t, tag) {
       if (t.tags.includes(tag)) return;
       t.extra.push(tag);
-      t.tags = tagsOf(t.kind, t.extra);
+      t.tags = [...t.tags, tag]; // 今の印に足す（まとめた品の印を消さない）
     },
     split(t, n, keep) {
-      if (t.cut) return; // 1つの品は1回だけ分けられる（品が増えすぎないように）
+      const made = [];
+      if (t.cut) return made; // 1つの品は1回だけ分けられる（品が増えすぎないように）
       t.cut = true;
       const v = Math.ceil(t.value * keep);
       gain(v * n - t.value);
@@ -96,7 +101,9 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
         const copy = { ...t, id: nextId++, tags: t.tags.slice(), extra: t.extra.slice(), back: t.back.slice(), from: t.id };
         tokens.splice(at + i, 0, copy);
         if (record) events.push({ tick, type: 'split', uid: cur?.uid, token: copy.id, of: t.id });
+        made.push(copy);
       }
+      return made;
     },
     hold(t) {
       t.held = true;
@@ -111,8 +118,9 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
       }
       t.kind = kind;
       t.tags = tags.slice();
-      t.extra = [];
+      t.extra = tags.filter((x) => !(ITEMS[kind]?.tags ?? []).includes(x)); // 種類の印でない物は残す
       t.value = value;
+      t.layers = Math.max(t.layers ?? 0, ...parts.map((p) => p.layers ?? 0));
       gain(value - before);
     },
     back(t, m, n) {
@@ -123,6 +131,7 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
       t.pos = to;
       t.moved = true;
     },
+    addLayer(t, n = 1) { t.layers = (t.layers ?? 0) + n; },
     neighborCount(m) { return nearCount[m.uid] ?? 0; },
     coin(n) { if (n > 0) coins += n; },
   };
@@ -130,7 +139,7 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
   const spawn = (kind) => {
     const t = {
       id: nextId++, kind, value: ITEMS[kind]?.value ?? 1, tags: tagsOf(kind, []), extra: [],
-      pos: 0, held: false, gone: false, shipped: false, back: [], noHold: false, index: spawned,
+      pos: 0, held: false, gone: false, shipped: false, back: [], noHold: false, index: spawned, layers: 0,
     };
     if (ruleDef?.onSpawn) ruleDef.onSpawn(t, spawned, api);
     spawned++;
@@ -165,12 +174,13 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
 
   const ship = (t) => {
     if (ruleDef?.onShip) ruleDef.onShip(t);
+    if (fr?.onShip) fr.onShip(t);
     t.shipped = true;
     total += t.value;
     if (record) events.push({ tick, type: 'ship', token: t.id, value: t.value, kind: t.kind });
   };
 
-  const snap = () => tokens.filter((t) => !t.gone && !t.shipped).map((t) => ({ id: t.id, kind: t.kind, value: t.value, pos: t.pos, held: t.held }));
+  const snap = () => tokens.filter((t) => !t.gone && !t.shipped).map((t) => ({ id: t.id, kind: t.kind, value: t.value, pos: t.pos, held: t.held, layers: t.layers, keep: t.tags.includes('keep') }));
 
   if (record) frames.push({ tick: 0, tokens: [] });
   while (tick < MAX_TICKS) {
@@ -190,6 +200,7 @@ export function runOrder({ grid, items, rule = null }, opts = {}) {
     const entered = [];
     for (const t of moving) {
       t.pos += 1;
+      if (fr?.onMove) fr.onMove(t, ctx);
       if (t.pos >= L) ship(t);
       else entered.push(t);
     }

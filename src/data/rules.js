@@ -59,4 +59,25 @@ export const RULES = {
   },
 };
 
+Object.assign(RULES, {
+  heat: {
+    name: '真夏',
+    text: '冷たい品の溶け方が2倍（1マスごとに10%）',
+    mul: 0.9,
+    heat: true,
+  },
+  allIce: {
+    name: '氷だけ',
+    text: '材料がぜんぶ氷になる',
+    mul: 1,
+    items(list) { return list.map(() => 'ice'); },
+  },
+  allCacao: {
+    name: 'カカオだけ',
+    text: '材料がぜんぶカカオになる',
+    mul: 1,
+    items(list) { return list.map(() => 'cacao'); },
+  },
+});
+
 export const RULE_IDS = Object.keys(RULES);

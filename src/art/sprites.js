@@ -1,6 +1,7 @@
 // ドット絵（16×16）。お菓子工場：あたたかい色・こげ茶の縁・物に顔は描かない。
 // 品（材料とお菓子）と機械。SVG の文字列で返し、同じ絵は覚えておく。
 import { grid, toSvg } from './pixel.js';
+import { addArt } from './sprites2.js';
 
 export const C = {
   ink: '#2b1d22',
@@ -213,6 +214,8 @@ const MACHINE_ART = {
     g.poly([[0, 10], [6, 10], [3, 15]], C.fireY);
   },
 };
+
+addArt(ITEM_ART, MACHINE_ART, C);
 
 export function itemSvg(kind, size = 32) {
   return make(`i-${kind}`, ITEM_ART[kind] ?? ITEM_ART.mix, size);
