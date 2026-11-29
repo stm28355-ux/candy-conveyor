@@ -71,15 +71,16 @@ function pointAt(f) {
   return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
 
-// 画面の幅に合わせてマスの大きさを決める（スマホ）
+// 画面の幅に合わせてマスの大きさを決める。床の幅は 列×マス ＋ 両側のラインの端（0.6マス＋すき間）
 function fitCell() {
   const cols = app.run?.cols ?? 2;
+  const mobile = window.innerWidth <= 860;
+  const G = mobile ? 6 : 10;
   const stage = $('stage');
-  const w = stage.clientWidth;
-  const side = window.innerWidth <= 860 ? 54 + 70 + 8 + 16 : 96 + 150 + 20 + 24;
-  const max = 84;
-  const G = window.innerWidth <= 860 ? 6 : 10;
-  const S = Math.max(40, Math.min(max, Math.floor((w - side - G * (6 - 1)) / 6)));
+  const pad = mobile ? 16 : 24;
+  const sides = mobile ? 0 : 2 * 150; // PC は入口と出荷口の欄の分
+  const avail = stage.clientWidth - pad - sides;
+  const S = Math.max(34, Math.min(84, Math.floor((avail - 7 * G) / 7.2)));
   document.documentElement.style.setProperty('--cell', `${S}px`);
   document.documentElement.style.setProperty('--gap', `${G}px`);
   return cols;
@@ -459,7 +460,14 @@ function playOrder() {
     layer: $('tokens'),
     fx: $('fx'),
     pointAt,
-    onArrive(evs) {
+    onArrive(evs, k) {
+      // 入った材料を注文の帯で薄くし、入口に次の材料を見せる
+      const minis = document.querySelectorAll('#order-items .mini');
+      const n = Math.min(k, minis.length);
+      for (let i = 0; i < n; i++) minis[i].classList.add('used');
+      const nextMini = minis[n];
+      $('hopper-box').innerHTML = nextMini ? nextMini.innerHTML.replace(/width="26" height="26"/, 'width="40" height="40"') : '';
+      $('hopper-left').textContent = `のこり ${minis.length - n}個`;
       for (const e of evs) {
         if (e.type === 'work') {
           const at = uidCell[e.uid];
@@ -475,9 +483,6 @@ function playOrder() {
           }
         }
       }
-      // 入口の材料に印をつける
-      const spawned = evs.length;
-      void spawned;
     },
     onShip(v) {
       app.sales += v;
