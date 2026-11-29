@@ -6,6 +6,7 @@ import { MACHINES, machineText } from '../data/machines.js';
 import { ITEMS, itemName, MIX_RECIPES, TAG_NAMES } from '../data/items.js';
 import { RULES } from '../data/rules.js';
 import { FACTORIES } from '../data/factories.js';
+import { FACTORY_RULES } from '../data/factoryRules.js';
 import { BALANCE } from '../data/balance.js';
 import { itemSvg, machineSvg } from '../art/sprites.js';
 import { fmt, el } from './format.js';
@@ -145,6 +146,8 @@ function renderOrder() {
       return s;
     })),
   );
+  const fr = FACTORY_RULES[FACTORIES[run.factory].rule];
+  if (fr) main.append(el('div', { class: 'factory-rule', title: fr.text }, el('b', { text: `工場の決まり：${fr.name}` }), ` ${fr.text}`));
   const target = el('div', { class: 'order-target' }, el('div', { class: 'label', text: '目標の売上' }), el('div', { class: 'num', text: fmt(o.target) }));
   let ruleBox;
   if (big) {
@@ -550,6 +553,9 @@ function playOrder() {
       // 桁が上がったときだけ出荷口の数字を大きく弾ませる（ふだんは小さく）
       const big = String(Math.floor(app.sales)).length > String(Math.floor(prev)).length && app.sales >= 1000;
       $('sales').animate([{ transform: 'scale(1)' }, { transform: big ? 'scale(1.35)' : 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: big ? 360 : 140 });
+      // 1万・100万・1億・1兆を越えた瞬間だけ、出荷口の上に知らせを浮かべる（飛ばしたときは出さない）
+      const mark = MILESTONES.find((m) => prev < m && app.sales >= m);
+      if (mark && !skipping) milestonePop(`${fmt(mark)} 突破！`);
     },
     onDone() {
       document.body.classList.remove('playing');
@@ -561,6 +567,21 @@ function playOrder() {
   player.L = pathCells(before.cols).length;
   player.start(res, app.meta.speed);
   void shownRun;
+}
+
+const MILESTONES = [1e12, 1e8, 1e6, 1e4];
+function milestonePop(text) {
+  Sound.play('merge');
+  const pop = el('div', { class: 'milestone', text, 'aria-hidden': 'true' });
+  $('sales').parentElement.append(pop);
+  const a = pop.animate([
+    { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
+    { transform: 'translate(-50%, -14px) scale(1.15)', opacity: 1, offset: 0.25 },
+    { transform: 'translate(-50%, -26px) scale(1)', opacity: 1, offset: 0.7 },
+    { transform: 'translate(-50%, -40px) scale(1)', opacity: 0 },
+  ], { duration: 1300, easing: 'ease-out' });
+  a.onfinish = () => pop.remove();
+  $('sales').animate([{ color: '#ffd84a' }, { color: '#ffd84a', offset: 0.6 }, {}], { duration: 900 });
 }
 
 function showResult(before, res) {
@@ -576,6 +597,7 @@ function showResult(before, res) {
     const over = h.coins - base - res.coins;
     openDialog(`${o.day}日目・${o.slot + 1}つ目の注文：届いた`, [
       el('div', { class: 'result-big ok', text: `${fmt(res.total)} / ${fmt(o.target)}` }),
+      res.total >= o.target * 10 ? el('div', { class: 'result-times', text: `目標の ${fmt(Math.floor(res.total / o.target))} 倍！` }) : null,
       el('table', {},
         el('tr', {}, el('td', { text: '基本のコイン' }), el('td', { class: 'num', text: `+${base}` })),
         el('tr', {}, el('td', { text: '目標を越えた分（50%ごとに+1、最大+3）' }), el('td', { class: 'num', text: `+${over}` })),
@@ -669,7 +691,9 @@ function confirmDialog(title, text, okLabel, onOk, cancelAct = 'close') {
 function showTitle() {
   const meta = app.meta;
   const body = [
-    el('div', { class: 'title-art', html: ['wheat', 'flour', 'bread', 'cookie', 'cake', 'shortcake', 'box'].map((k) => itemSvg(k, 48)).join('') }),
+    el('div', { class: 'title-art', 'aria-hidden': 'true' },
+      el('div', { class: 'title-items', html: ['wheat', 'flour', 'bread', 'cookie', 'cake', 'shortcake', 'box'].map((k) => itemSvg(k, 48)).join('') }),
+      el('div', { class: 'title-belt' })),
     el('p', { text: 'お菓子工場の床に機械を並べ、ベルトに流れてくる材料をお菓子に変えて売るゲーム。流れ方は毎回同じなので、考えたとおりに数字が伸びる。5日 × 3つの注文を届けよう。' }),
   ];
   const foot = [];

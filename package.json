@@ -1,6 +1,6 @@
 {
   "name": "candy-conveyor",
-  "version": "0.4.4",
+  "version": "0.4.5",
   "private": true,
   "type": "module",
   "description": "お菓子工場の床に機械を並べ、流れてくる材料をお菓子に変えて売る、運の少ない周回型のエンジン作り",

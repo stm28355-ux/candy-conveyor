@@ -110,6 +110,9 @@ button.on { background: var(--accent2); }
 .token .val { font-size: 11px; font-weight: bold; background: rgba(43, 29, 34, 0.85); border-radius: 6px; padding: 0 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .token.held .art { display: block; transform: scale(0.75); }
 .token.held .val { opacity: 0.6; }
+.token .badge { position: absolute; top: -8px; right: -10px; font-size: 10px; font-weight: bold; color: #ffe08a; text-shadow: 0 1px 0 var(--ink), 0 -1px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink); white-space: nowrap; }
+.token .badge:empty { display: none; }
+.token[data-melt="1"] .val { color: #8fd0ff; }
 .pop { position: absolute; left: 0; top: 0; font-weight: bold; font-size: 14px; color: var(--good); text-shadow: 0 1px 0 var(--ink), 0 -1px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink); white-space: nowrap; }
 .pop.mul { color: var(--accent2); font-size: 16px; }
 .pop.kind { color: var(--accent); }
@@ -174,8 +177,17 @@ button.on { background: var(--accent2); }
 .result-big { font-size: 36px; font-weight: bold; text-align: center; margin: 10px 0; font-variant-numeric: tabular-nums; }
 .result-big.ok { color: var(--good); }
 .result-big.ng { color: var(--bad); }
-.title-art { display: flex; justify-content: center; gap: 6px; margin: 6px 0 12px; }
-.title-art .px { width: 48px; height: 48px; }
+.title-art { margin: 6px 0 12px; overflow: hidden; }
+.title-items { display: flex; justify-content: center; gap: 6px; }
+.title-items .px { width: 48px; height: 48px; flex: none; }
+/* ベルト：1枚の帯の模様だけを流す（つけ外しなし） */
+.title-belt { height: 12px; margin-top: 2px; border-radius: 6px; background: repeating-linear-gradient(90deg, #5a4a3c 0 10px, #3f342b 10px 20px); box-shadow: inset 0 2px 0 rgba(255,255,255,0.15), 0 2px 0 rgba(0,0,0,0.3); animation: title-belt 1.2s linear infinite; }
+@keyframes title-belt { to { background-position: 20px 0; } }
+.exit { position: relative; }
+.milestone { position: absolute; left: 50%; top: 4px; white-space: nowrap; pointer-events: none; font-weight: bold; font-size: 18px; color: #ffd84a; text-shadow: 0 2px 0 rgba(0,0,0,0.5); z-index: 5; }
+.result-times { text-align: center; font-weight: bold; color: #ffd84a; margin: -4px 0 8px; font-size: 18px; }
+.factory-rule { font-size: 12px; line-height: 14px; color: #a8d8ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { .title-belt { animation: none; } }
 .choice-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
 .choice-row button { min-width: 140px; }
 .factory-card { background: var(--panel2); border-radius: 10px; padding: 10px; margin-bottom: 8px; }

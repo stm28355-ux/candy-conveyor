@@ -180,7 +180,7 @@ export function runOrder({ grid, items, rule = null, factory = 'bake' }, opts = 
     if (record) events.push({ tick, type: 'ship', token: t.id, value: t.value, kind: t.kind });
   };
 
-  const snap = () => tokens.filter((t) => !t.gone && !t.shipped).map((t) => ({ id: t.id, kind: t.kind, value: t.value, pos: t.pos, held: t.held, layers: t.layers, keep: t.tags.includes('keep') }));
+  const snap = () => tokens.filter((t) => !t.gone && !t.shipped).map((t) => ({ id: t.id, kind: t.kind, value: t.value, pos: t.pos, held: t.held, layers: t.layers, keep: t.tags.includes('keep'), cold: t.tags.includes('cold') }));
 
   if (record) frames.push({ tick: 0, tokens: [] });
   while (tick < MAX_TICKS) {

@@ -93,7 +93,7 @@ export class Player {
       else if (splitOf.has(t.id)) from = prevMap.get(splitOf.get(t.id))?.pos ?? t.pos;
       else from = -1;
       const at = from + (t.pos - from) * ease(f);
-      this.put(t.id, t.kind, f >= 1 || !p ? t.value : p.value, at, t.held, 1);
+      this.put(t.id, t.kind, f >= 1 || !p ? t.value : p.value, at, t.held, 1, t);
     }
     for (const t of prev.tokens) {
       if (seen.has(t.id)) continue;
@@ -101,7 +101,7 @@ export class Player {
       if (shipIds.has(t.id)) to = L;
       else if (mergedInto.has(t.id)) to = curMap.get(mergedInto.get(t.id))?.pos ?? t.pos;
       const at = t.pos + (to - t.pos) * ease(f);
-      this.put(t.id, t.kind, t.value, at, false, 1 - f * 0.9);
+      this.put(t.id, t.kind, t.value, at, false, 1 - f * 0.9, t);
     }
     // 同じ場所にいる品は横にずらす（型抜きで分けた品が1個に見えないように）
     const groups = new Map();
@@ -124,12 +124,12 @@ export class Player {
     }
   }
 
-  put(id, kind, value, at, held, alpha) {
+  put(id, kind, value, at, held, alpha, t = {}) {
     let e = this.els.get(id);
     if (!e) {
       e = document.createElement('div');
       e.className = 'token';
-      e.innerHTML = `<span class="art"></span><span class="val"></span>`;
+      e.innerHTML = `<span class="art"></span><span class="val"></span><span class="badge"></span>`;
       this.layer.append(e);
       this.els.set(id, e);
     }
@@ -142,6 +142,14 @@ export class Player {
       e.dataset.v = v;
       e.querySelector('.val').textContent = v;
     }
+    // 層の数・保冷の印（雪）・溶けていく冷たい品（数字が青い）。変わったときだけ書き換える
+    const b = `${t.layers ? `層${t.layers}` : ''}${t.keep ? '❄' : ''}`;
+    if (e.dataset.b !== b) {
+      e.dataset.b = b;
+      e.querySelector('.badge').textContent = b;
+    }
+    const melt = t.cold && !t.keep ? '1' : '';
+    if (e.dataset.melt !== melt) e.dataset.melt = melt;
     e.dataset.at = String(at);
     const { x, y } = this.pointAt(at);
     e.style.transform = `translate(${x}px, ${y}px)`;
