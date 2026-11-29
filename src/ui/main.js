@@ -1,0 +1,705 @@
+// 画面のまとめ役。決まり（src/core）を呼び、結果を描く。
+import * as R from '../core/run.js';
+import { runOrder } from '../core/sim.js';
+import { pathCells, indexOf, ROWS } from '../core/line.js';
+import { MACHINES, machineText } from '../data/machines.js';
+import { ITEMS, itemName, TAG_NAMES } from '../data/items.js';
+import { RULES } from '../data/rules.js';
+import { FACTORIES } from '../data/factories.js';
+import { BALANCE } from '../data/balance.js';
+import { itemSvg, machineSvg } from '../art/sprites.js';
+import { fmt, el } from './format.js';
+import { VERSION } from '../version.js';
+import { loadSave, writeSave } from './save.js';
+import { Player } from './player.js';
+
+const $ = (id) => document.getElementById(id);
+const GROUP_NAMES = { process: '加工', add: '足す', mul: '掛ける', count: '数', near: '隣', grow: '育つ', coin: 'お金', path: '道' };
+const RARITY_NAMES = { 1: 'ふつう', 2: 'めずらしい', 3: 'すごい' };
+
+const saved = loadSave();
+const app = {
+  meta: saved.meta,
+  run: saved.run && saved.run.v === R.RUN_VERSION && !saved.run.result ? saved.run : null,
+  sel: null, // { where: 'floor', r, c } | { where: 'shop', i }
+  playing: false,
+  preview: null,
+  sales: 0,
+};
+
+let player = null;
+
+function save() {
+  writeSave(app.meta, app.run);
+}
+
+// ───── 寸法 ─────
+function geom() {
+  const cs = getComputedStyle(document.documentElement);
+  const S = parseFloat(cs.getPropertyValue('--cell')) || 84;
+  const G = parseFloat(cs.getPropertyValue('--gap')) || 10;
+  return { S, G };
+}
+
+function cellCenter(r, c) {
+  const { S, G } = geom();
+  return { x: c * (S + G) + S / 2, y: r * (S + G) + S / 2 };
+}
+
+function linePoints(cols) {
+  const { S, G } = geom();
+  const cells = pathCells(cols);
+  const pts = cells.map(({ r, c }) => cellCenter(r, c));
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const lastRowLeftToRight = (ROWS - 1) % 2 === 0;
+  return {
+    hopper: { x: first.x - S - G, y: first.y },
+    exit: { x: last.x + (lastRowLeftToRight ? 1 : -1) * (S + G), y: last.y },
+    pts,
+  };
+}
+
+function pointAt(f) {
+  const { hopper, exit, pts } = app.line;
+  const all = [hopper, ...pts, exit]; // 位置 −1 が入口、L が出荷口
+  const g = Math.max(-1, Math.min(pts.length, f)) + 1;
+  const i = Math.floor(g);
+  const a = all[i];
+  const b = all[Math.min(all.length - 1, i + 1)];
+  const t = g - i;
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+}
+
+// 画面の幅に合わせてマスの大きさを決める（スマホ）
+function fitCell() {
+  const cols = app.run?.cols ?? 2;
+  const stage = $('stage');
+  const w = stage.clientWidth;
+  const side = window.innerWidth <= 860 ? 54 + 70 + 8 + 16 : 96 + 150 + 20 + 24;
+  const max = 84;
+  const G = window.innerWidth <= 860 ? 6 : 10;
+  const S = Math.max(40, Math.min(max, Math.floor((w - side - G * (6 - 1)) / 6)));
+  document.documentElement.style.setProperty('--cell', `${S}px`);
+  document.documentElement.style.setProperty('--gap', `${G}px`);
+  return cols;
+}
+
+// ───── 描く ─────
+function render() {
+  fitCell();
+  renderTop();
+  renderOrder();
+  renderFloor();
+  renderSides();
+  renderControls();
+  renderShop();
+  renderDetail();
+}
+
+function renderTop() {
+  $('logo-icon').innerHTML = itemSvg('cookie', 28);
+  const run = app.run;
+  const info = $('run-info');
+  info.replaceChildren();
+  if (!run) {
+    $('coins').textContent = '';
+    return;
+  }
+  const o = app.playing ? app.playingInfo.order : R.currentOrder(run);
+  info.append(
+    el('span', { class: 'chip', text: `${FACTORIES[run.factory].name} ★${run.stars}` }),
+    el('span', { class: 'chip', text: `${o ? o.day : BALANCE.days}日目 / ${BALANCE.days}` }),
+    el('span', { class: 'chip', text: `注文 ${o ? o.slot + 1 : 3} / 3` }),
+    el('span', { class: 'quiet', text: `種 ${run.seed}` }),
+  );
+  $('coins').textContent = `コイン ${app.playing ? app.playingInfo.coins : run.coins}`;
+}
+
+function renderOrder() {
+  const bar = $('order-bar');
+  bar.replaceChildren();
+  const run = app.run;
+  if (!run) return;
+  const o = app.playing ? app.playingInfo.order : R.currentOrder(run);
+  if (!o) return;
+  const items = RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items;
+  const big = !!o.rule;
+  const main = el('div', { class: 'order-main' },
+    el('div', { class: 'order-title' },
+      el('span', { text: `${o.day}日目・${o.slot + 1}つ目の注文` }),
+      big ? el('span', { class: 'big-badge', text: '大口' }) : null,
+      el('span', { class: 'quiet', text: `材料 ${items.length}個（左から順に入る）` }),
+    ),
+    el('div', { class: 'order-items', id: 'order-items' }, items.map((k, i) => {
+      const s = el('span', { class: 'mini', title: `${i + 1}. ${itemName(k)}`, 'data-i': i });
+      s.innerHTML = itemSvg(k, 26);
+      return s;
+    })),
+  );
+  const target = el('div', { class: 'order-target' }, el('div', { class: 'label', text: '目標の売上' }), el('div', { class: 'num', text: fmt(o.target) }));
+  let ruleBox;
+  if (big) {
+    ruleBox = el('div', { class: 'order-rule' }, el('b', { text: `決まり：${RULES[o.rule].name}` }), el('div', { text: RULES[o.rule].text }));
+  } else {
+    const bigToday = run.orders.find((x) => x.day === o.day && x.rule);
+    ruleBox = el('div', { class: 'order-rule' },
+      el('div', { text: `今日の大口（3つ目）：目標 ${fmt(bigToday.target)}` }),
+      el('b', { text: RULES[bigToday.rule].name }),
+      el('div', { text: RULES[bigToday.rule].text }),
+    );
+  }
+  bar.append(main, target, ruleBox);
+}
+
+function offCells(run, o) {
+  const off = new Set();
+  const rule = o?.rule ? RULES[o.rule] : null;
+  if (!rule?.disabled) return off;
+  run.grid.forEach((row, r) => row.forEach((m, c) => { if (m && rule.disabled(r, c, MACHINES[m.id])) off.add(`${r},${c}`); }));
+  return off;
+}
+
+function renderFloor() {
+  const run = app.run;
+  const floor = $('floor');
+  floor.replaceChildren();
+  const belt = $('belt');
+  if (!run) {
+    belt.innerHTML = '';
+    return;
+  }
+  const { S, G } = geom();
+  const cols = run.cols;
+  floor.style.gridTemplateColumns = `repeat(${cols}, ${S}px)`;
+  const W = cols * S + (cols - 1) * G;
+  const H = ROWS * S + (ROWS - 1) * G;
+  const wrap = $('floor-wrap');
+  wrap.style.width = `${W}px`;
+  wrap.style.height = `${H}px`;
+  app.line = linePoints(cols);
+  const { hopper, exit, pts } = app.line;
+  const all = [hopper, ...pts, exit].map((p) => `${p.x},${p.y}`).join(' ');
+  belt.setAttribute('width', W);
+  belt.setAttribute('height', H);
+  belt.innerHTML = `<polyline class="belt-base" points="${all}" stroke-width="${S * 0.34}"/><polyline class="belt-lines" points="${all}" stroke-width="${S * 0.22}"/>`;
+  const o = R.currentOrder(run);
+  const off = offCells(run, o);
+  const stats = app.preview?.stats ?? {};
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < cols; c++) {
+      const m = run.grid[r][c];
+      const cell = el('div', { class: 'cell', 'data-r': r, 'data-c': c, title: m ? MACHINES[m.id].name : '空きマス' });
+      if (m) {
+        cell.classList.add('has');
+        cell.innerHTML = machineSvg(m.id, 56);
+        if (m.lv > 1) cell.append(el('span', { class: 'lv', text: `Lv${m.lv}` }));
+        const st = stats[m.uid];
+        if (st && !app.playing) {
+          const g = st.gain;
+          cell.append(el('span', { class: `gain${g > 0 ? '' : ' zero'}`, text: g > 0 ? `+${fmt(g)}` : MACHINES[m.id].group === 'near' && st ? '隣' : '0' }));
+        }
+        if (off.has(`${r},${c}`)) cell.classList.add('off');
+      }
+      cell.append(el('span', { class: 'order-no', text: String(indexOf(r, c, cols) + 1) }));
+      if (app.sel?.where === 'floor' && app.sel.r === r && app.sel.c === c) cell.classList.add('sel');
+      else if (app.sel?.where === 'floor' && !app.playing) cell.classList.add('target');
+      floor.append(cell);
+    }
+  }
+}
+
+function computePreview() {
+  const run = app.run;
+  const o = run && R.currentOrder(run);
+  app.preview = o ? runOrder({ grid: run.grid, items: o.items, rule: o.rule }) : null;
+}
+
+function renderSides() {
+  const run = app.run;
+  const o = run && (app.playing ? app.playingInfo.order : R.currentOrder(run));
+  const box = $('hopper-box');
+  if (!app.playing) {
+    box.innerHTML = o ? itemSvg((RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items)[0], 40) : '';
+    $('hopper-left').textContent = o ? `材料 ${(RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items).length}個` : '';
+    const last = run?.history[run.history.length - 1];
+    $('sales').textContent = last ? fmt(last.total) : '0';
+    $('sales-target').textContent = last ? '前の注文の売上' : '';
+  }
+}
+
+function renderControls() {
+  const f = $('forecast');
+  f.replaceChildren();
+  const run = app.run;
+  const o = run && R.currentOrder(run);
+  const playBtn = $('btn-play');
+  playBtn.disabled = !o || app.playing;
+  $('btn-skip').disabled = !app.playing;
+  for (const b of document.querySelectorAll('[data-speed]')) b.classList.toggle('on', Number(b.dataset.speed) === app.meta.speed);
+  if (!o) return;
+  if (app.playing) {
+    f.append(el('span', { text: '流しています…' }), el('span', { class: 'hint', text: '「飛ばす」で結果まで進む' }));
+    return;
+  }
+  const p = app.preview;
+  const ok = p && p.total >= o.target;
+  f.append(
+    el('span', { text: '見込みの売上' }),
+    el('span', { class: `num ${ok ? 'ok' : 'ng'}`, text: fmt(p?.total ?? 0) }),
+    el('span', { text: `/ 目標 ${fmt(o.target)}` }),
+    el('span', { class: ok ? 'ok' : 'ng', text: ok ? '届く' : 'まだ足りない' }),
+    p?.coins ? el('span', { class: 'hint', text: `貯金箱 +${p.coins}コイン` }) : '',
+  );
+}
+
+function renderShop() {
+  const shopEl = $('shop');
+  shopEl.replaceChildren();
+  const run = app.run;
+  if (!run?.shop || app.playing) {
+    shopEl.append(el('div', { class: 'empty-shop', text: app.playing ? '流している間、店は閉まっています' : '店は注文の合間に開きます' }));
+    return;
+  }
+  const shop = run.shop;
+  const head = el('div', { class: 'shop-head' },
+    el('b', { text: '店' }),
+    el('span', { class: 'grow quiet', text: '品を選ぶと右に説明が出ます。買った機械は床の空きマスに入ります' }),
+    el('button', { type: 'button', 'data-act': 'reroll', disabled: app.playing || run.coins < R.rerollCost(run), title: '店の品を全部変える' }, `入れ替え（${R.rerollCost(run)}）`),
+    shop.widen
+      ? el('button', { type: 'button', 'data-act': 'widen', disabled: app.playing || run.coins < shop.widen.price, title: '床に1列（3マス）足す' }, `床を広げる（${shop.widen.price}）`)
+      : el('span', { class: 'quiet', text: run.cols >= 6 ? '床はいちばん広い' : '床は広げた' }),
+  );
+  const cards = el('div', { class: 'shop-cards' });
+  shop.offers.forEach((o, i) => {
+    const d = MACHINES[o.id];
+    const target = R.mergeTarget(run, o.id);
+    const full = R.emptyCellsInLine(run).length === 0;
+    const can = !o.sold && run.coins >= o.price && (target || !full);
+    const card = el('button', { type: 'button', class: `card${o.sold ? ' sold' : ''}${!can && !o.sold ? ' cant' : ''}${app.sel?.where === 'shop' && app.sel.i === i ? ' sel' : ''}`, 'data-offer': i, disabled: app.playing || o.sold },
+      el('div', { class: 'art', html: machineSvg(o.id, 40) }, el('span', { class: 'rar', text: '●'.repeat(d.rarity) })),
+      el('div', { class: 'name', text: d.name }),
+      el('div', { class: 'txt', text: d.text(target ? target.m.lv + 1 : 1, target?.m) }),
+      el('div', { class: 'foot' }, el('span', { class: 'price', text: o.sold ? '売り切れ' : `${o.price} コイン` }), target && !o.sold ? el('span', { class: 'merge', text: `合体で Lv${target.m.lv + 1}` }) : null),
+    );
+    cards.append(card);
+  });
+  shopEl.append(head, cards);
+}
+
+function renderDetail() {
+  const box = $('detail');
+  box.replaceChildren();
+  const run = app.run;
+  if (!run) return;
+  const sel = app.sel;
+  if (sel?.where === 'floor') {
+    const m = run.grid[sel.r][sel.c];
+    if (!m) {
+      app.sel = null;
+      return renderDetail();
+    }
+    const d = MACHINES[m.id];
+    const st = app.preview?.stats?.[m.uid];
+    box.append(
+      el('h3', {}, el('span', { text: `${d.name} Lv${m.lv}` }), el('span', { class: 'grp', text: GROUP_NAMES[d.group] })),
+      el('p', { text: machineText(m) }),
+      el('p', { class: 'why', text: `使いどころ：${d.why}` }),
+      st ? el('p', { class: 'quiet', text: `この注文での見込み：${st.triggers}回動いて ${st.gain > 0 ? '+' + fmt(st.gain) : '値は変えない'}` }) : null,
+      el('p', { class: 'quiet', text: `ライン ${indexOf(sel.r, sel.c, run.cols) + 1}番目。ほかのマスを押すと入れ替え（ドラッグでも動かせる）` }),
+      el('div', { class: 'row' },
+        el('button', { type: 'button', 'data-act': 'sell', disabled: app.playing }, `売る（+${Math.floor(m.paid / 2)} コイン）`),
+        el('button', { type: 'button', 'data-act': 'unsel' }, '選ぶのをやめる'),
+      ),
+    );
+    return;
+  }
+  if (sel?.where === 'shop' && run.shop) {
+    const o = run.shop.offers[sel.i];
+    const d = MACHINES[o.id];
+    const target = R.mergeTarget(run, o.id);
+    const empty = R.emptyCellsInLine(run).length;
+    const enough = run.coins >= o.price;
+    box.append(
+      el('h3', {}, el('span', { text: d.name }), el('span', { class: 'grp', text: `${GROUP_NAMES[d.group]}・${RARITY_NAMES[d.rarity]}` })),
+      el('p', { text: d.text(1) }),
+      target ? el('p', { text: `合体すると Lv${target.m.lv + 1}：${d.text(target.m.lv + 1, target.m)}` }) : null,
+      el('p', { class: 'why', text: `使いどころ：${d.why}` }),
+      el('div', { class: 'row' },
+        target ? el('button', { type: 'button', 'data-act': 'buy-merge', disabled: !enough || o.sold || app.playing }, `合体して Lv${target.m.lv + 1}（${o.price}）`) : null,
+        el('button', { type: 'button', 'data-act': 'buy-new', disabled: !enough || o.sold || !empty || app.playing }, `${target ? '別に置く' : '買う'}（${o.price}）`),
+      ),
+      !empty && !target ? el('p', { class: 'quiet', text: '床がいっぱい。機械を売るか、床を広げる' }) : null,
+      !enough ? el('p', { class: 'quiet', text: 'コインが足りない' }) : null,
+    );
+    return;
+  }
+  box.append(
+    el('h3', { text: '手順' }),
+    el('p', { text: '1. 店で機械を買う（買うと床に入る）' }),
+    el('p', { text: '2. 機械を押して、ほかのマスを押すと入れ替え。見込みの売上がすぐ変わる' }),
+    el('p', { text: '3. 「流す」で注文の材料が入口から流れる。目標に届けば次の注文へ' }),
+    el('p', { class: 'quiet', text: 'マスの右下の数は、その機械がこの注文で足す見込み。左上の数はラインの順番' }),
+  );
+}
+
+// ───── 店と床の操作 ─────
+function afterChange() {
+  computePreview();
+  save();
+  render();
+}
+
+function clickCell(r, c) {
+  if (app.playing || !app.run) return;
+  const run = app.run;
+  const m = run.grid[r][c];
+  if (app.sel?.where === 'floor') {
+    const a = app.sel;
+    if (a.r === r && a.c === c) {
+      app.sel = null;
+      return render();
+    }
+    R.move(run, a, { r, c });
+    app.sel = run.grid[r][c] ? { where: 'floor', r, c } : null;
+    return afterChange();
+  }
+  app.sel = m ? { where: 'floor', r, c } : null;
+  render();
+}
+
+function buySelected(mode) {
+  const run = app.run;
+  if (app.sel?.where !== 'shop') return;
+  const before = new Set(R.machines(run).map(({ m }) => m.uid));
+  const id = run.shop.offers[app.sel.i].id;
+  if (!R.buy(run, app.sel.i, mode)) return;
+  app.meta.seen.m[id] = true;
+  const added = R.machines(run).find(({ m }) => !before.has(m.uid));
+  const merged = R.machines(run).find(({ m }) => m.id === id);
+  app.sel = added ? { where: 'floor', r: added.r, c: added.c } : merged ? { where: 'floor', r: merged.r, c: merged.c } : null;
+  afterChange();
+}
+
+// ドラッグで動かす
+let drag = null;
+function setupDrag() {
+  const floor = $('floor');
+  floor.addEventListener('pointerdown', (ev) => {
+    const cell = ev.target.closest('.cell');
+    if (!cell || app.playing) return;
+    const r = Number(cell.dataset.r);
+    const c = Number(cell.dataset.c);
+    drag = { r, c, x: ev.clientX, y: ev.clientY, moved: false, ghost: null, has: !!app.run.grid[r][c] };
+  });
+  window.addEventListener('pointermove', (ev) => {
+    if (!drag || !drag.has) return;
+    if (!drag.moved && Math.hypot(ev.clientX - drag.x, ev.clientY - drag.y) > 8) {
+      drag.moved = true;
+      const m = app.run.grid[drag.r][drag.c];
+      drag.ghost = el('div', { class: 'drag-ghost', html: machineSvg(m.id, 56) });
+      document.body.append(drag.ghost);
+    }
+    if (drag.ghost) {
+      drag.ghost.style.left = `${ev.clientX - 28}px`;
+      drag.ghost.style.top = `${ev.clientY - 28}px`;
+    }
+  });
+  window.addEventListener('pointerup', (ev) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    if (d.ghost) d.ghost.remove();
+    if (!d.moved) return clickCell(d.r, d.c);
+    const under = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.cell');
+    if (!under) return;
+    const r = Number(under.dataset.r);
+    const c = Number(under.dataset.c);
+    if (r === d.r && c === d.c) return;
+    R.move(app.run, { r: d.r, c: d.c }, { r, c });
+    app.sel = { where: 'floor', r, c };
+    afterChange();
+  });
+}
+
+// ───── 流す ─────
+function cellEl(r, c) {
+  return $('floor').querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+}
+
+function playOrder() {
+  const run = app.run;
+  const o = R.currentOrder(run);
+  if (!o || app.playing) return;
+  const before = { grid: run.grid, order: o, coins: run.coins, cols: run.cols };
+  const res = R.play(run, { record: true });
+  for (const k of Object.keys(ITEMS)) if (res.events.some((e) => e.kind === k)) app.meta.seen.i[k] = true;
+  // 周回の中の働き（一番働いた機械に使う）
+  run.uiStats = run.uiStats ?? {};
+  for (const st of Object.values(res.stats)) run.uiStats[st.id] = (run.uiStats[st.id] ?? 0) + st.gain;
+  app.playing = true;
+  app.playingInfo = before;
+  app.sales = 0;
+  app.sel = null;
+  // 床は流す前の物で描く（Lv や位置は同じ。育つ数だけ変わる）
+  const shownRun = app.run;
+  render();
+  $('sales').textContent = '0';
+  $('sales-target').textContent = `目標 ${fmt(o.target)}`;
+  document.body.classList.add('playing');
+  const uidCell = {};
+  before.grid.forEach((row, r) => row.forEach((m, c) => { if (m) uidCell[m.uid] = { r, c, id: m.id }; }));
+  player = new Player({
+    layer: $('tokens'),
+    fx: $('fx'),
+    pointAt,
+    onArrive(evs) {
+      for (const e of evs) {
+        if (e.type === 'work') {
+          const at = uidCell[e.uid];
+          if (!at) continue;
+          const ce = cellEl(at.r, at.c);
+          ce?.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.1)' }, { transform: 'scale(1)' }], { duration: 160 });
+          const p = cellCenter(at.r, at.c);
+          const grp = MACHINES[at.id].group;
+          if (e.kind !== e.kindBefore && !e.held) player.pop(itemName(e.kind), p.x, p.y - 18, 'kind');
+          if (e.after > e.before) {
+            const mul = grp === 'mul' || (grp === 'count' && e.kind === 'box');
+            player.pop(mul ? `×${(e.after / Math.max(1, e.before)).toFixed(1).replace(/\.0$/, '')}` : `+${fmt(e.after - e.before)}`, p.x, p.y, mul ? 'mul' : '');
+          }
+        }
+      }
+      // 入口の材料に印をつける
+      const spawned = evs.length;
+      void spawned;
+    },
+    onShip(v) {
+      app.sales += v;
+      $('sales').textContent = fmt(app.sales);
+    },
+    onDone() {
+      document.body.classList.remove('playing');
+      app.playing = false;
+      $('sales').textContent = fmt(res.total);
+      showResult(before, res);
+    },
+  });
+  player.L = pathCells(before.cols).length;
+  player.start(res, app.meta.speed);
+  void shownRun;
+}
+
+function showResult(before, res) {
+  const run = app.run;
+  const o = before.order;
+  const ok = res.total >= o.target;
+  const h = run.history[run.history.length - 1];
+  const best = Object.values(res.stats).sort((a, b) => b.gain - a.gain)[0];
+  app.preview = null;
+  if (ok) {
+    const base = BALANCE.coinBase;
+    const over = h.coins - base - res.coins;
+    openDialog(`${o.day}日目・${o.slot + 1}つ目の注文：届いた`, [
+      el('div', { class: 'result-big ok', text: `${fmt(res.total)} / ${fmt(o.target)}` }),
+      el('table', {},
+        el('tr', {}, el('td', { text: '基本のコイン' }), el('td', { class: 'num', text: `+${base}` })),
+        el('tr', {}, el('td', { text: '目標を越えた分（50%ごとに+1、最大+3）' }), el('td', { class: 'num', text: `+${over}` })),
+        res.coins ? el('tr', {}, el('td', { text: '貯金箱' }), el('td', { class: 'num', text: `+${res.coins}` })) : null,
+        el('tr', {}, el('th', { text: '合計' }), el('th', { class: 'num', text: `+${h.coins}` })),
+      ),
+      best && best.gain > 0 ? el('p', { text: `一番働いた機械：${MACHINES[best.id].name}（+${fmt(best.gain)}）` }) : null,
+      run.result === 'won' ? el('p', { text: '5日分の注文を全部届けた！' }) : el('p', { class: 'quiet', text: '次は店で機械を買って、並べ直す' }),
+    ], [el('button', { type: 'button', class: 'big', 'data-act': run.result === 'won' ? 'end' : 'close' }, run.result === 'won' ? 'まとめを見る' : '店へ')]);
+  } else {
+    openDialog(`${o.day}日目・${o.slot + 1}つ目の注文：届かなかった`, [
+      el('div', { class: 'result-big ng', text: `${fmt(res.total)} / ${fmt(o.target)}` }),
+      el('p', { text: 'ここで周回は終わり。' }),
+    ], [el('button', { type: 'button', class: 'big', 'data-act': 'end' }, 'まとめを見る')]);
+  }
+  save();
+}
+
+function showEnd() {
+  const run = app.run;
+  const won = run.result === 'won';
+  const meta = app.meta;
+  meta.runs++;
+  const reached = run.history.filter((h) => h.ok).length;
+  const lastDay = run.history[run.history.length - 1]?.day ?? 1;
+  const bestTotal = Math.max(...run.history.map((h) => h.total));
+  const key = `${run.factory}-${run.stars}`;
+  const prevBest = meta.best[key];
+  if (!prevBest || reached > prevBest.reached || (reached === prevBest.reached && bestTotal > prevBest.total)) meta.best[key] = { reached, total: bestTotal, day: lastDay };
+  if (won) {
+    meta.wins++;
+    meta.cleared[run.factory] = Math.max(meta.cleared[run.factory] ?? 0, run.stars);
+    meta.unlocked[run.factory] = Math.min(3, Math.max(meta.unlocked[run.factory] ?? 1, run.stars + 1));
+  }
+  const top = Object.entries(run.uiStats ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const rows = run.history.map((h) => el('tr', {}, el('td', { text: `${h.day}日目・${h.slot + 1}` }), el('td', { class: 'num', text: fmt(h.total) }), el('td', { class: 'num', text: fmt(h.target) }), el('td', { text: h.ok ? '○' : '×' })));
+  const finished = run;
+  app.run = null;
+  save();
+  openDialog(won ? '周回のまとめ：全部届けた！' : '周回のまとめ', [
+    el('p', { text: `${FACTORIES[finished.factory].name} ★${finished.stars}：届けた注文 ${reached} / 15` }),
+    won && finished.stars < 3 ? el('p', { text: `★${finished.stars + 1} が開いた（目標が上がる）` }) : null,
+    top.length ? el('p', { text: `よく働いた機械：${top.map(([id, g]) => `${MACHINES[id].name}（+${fmt(g)}）`).join('、')}` }) : null,
+    el('table', {}, el('tr', {}, el('th', { text: '注文' }), el('th', { class: 'num', text: '売上' }), el('th', { class: 'num', text: '目標' }), el('th', { text: '' })), rows),
+  ], [el('button', { type: 'button', class: 'big', 'data-act': 'title' }, 'タイトルへ')]);
+}
+
+// ───── ダイアログ ─────
+function openDialog(title, body, foot = [], opts = {}) {
+  $('dialog-title').textContent = title;
+  $('dialog-body').replaceChildren(...body.filter(Boolean));
+  $('dialog-foot').replaceChildren(...foot.filter(Boolean));
+  $('dialog-back').hidden = false;
+  $('dialog').dataset.kind = opts.kind ?? '';
+  $('dialog').querySelector('.close').hidden = opts.noClose === true;
+}
+
+function closeDialog() {
+  $('dialog-back').hidden = true;
+  $('dialog').dataset.kind = '';
+  if (app.run && !app.run.result) {
+    computePreview();
+    render();
+  }
+}
+
+function showTitle() {
+  const meta = app.meta;
+  const body = [
+    el('div', { class: 'title-art', html: ['wheat', 'flour', 'bread', 'cookie', 'cake', 'shortcake', 'box'].map((k) => itemSvg(k, 48)).join('') }),
+    el('p', { text: 'お菓子工場の床に機械を並べ、ベルトに流れてくる材料をお菓子に変えて売るゲーム。流れ方は毎回同じなので、考えたとおりに数字が伸びる。5日 × 3つの注文を届けよう。' }),
+  ];
+  const foot = [];
+  if (app.run) {
+    body.push(el('p', { text: `続き：${FACTORIES[app.run.factory].name} ★${app.run.stars}・${R.currentOrder(app.run)?.day ?? 5}日目` }));
+    foot.push(el('button', { type: 'button', 'data-act': 'continue' }, '続きから'));
+  }
+  for (const [fid, f] of Object.entries(FACTORIES)) {
+    const maxStar = meta.unlocked[fid] ?? 0;
+    const card = el('div', { class: `factory-card${maxStar ? '' : ' locked'}` },
+      el('b', { text: f.name }),
+      el('div', { class: 'quiet', text: maxStar ? `届いた★：${meta.cleared[fid] ?? 0}` : '前の工場を最後まで届けると開く' }),
+      el('div', { class: 'choice-row' }, [1, 2, 3].map((s) => el('button', { type: 'button', 'data-act': 'start', 'data-factory': fid, 'data-stars': s, disabled: s > maxStar }, `★${s} ではじめる`))),
+    );
+    body.push(card);
+  }
+  body.push(el('p', { class: 'quiet', text: `版 ${VERSION}・周回 ${meta.runs}回・全部届けた ${meta.wins}回` }));
+  foot.push(el('button', { type: 'button', 'data-act': 'help' }, '遊び方'));
+  openDialog('Candy Conveyor', body, foot, { noClose: !app.run });
+}
+
+function showHelp() {
+  openDialog('遊び方', [
+    el('h3', { text: '目当て' }),
+    el('p', { text: '5日 × 3つの注文を、目標の売上に届けると勝ち。1日の3つ目は「大口の注文」で、目標が高く、決まりが1つある。5日分の大口の決まりは「5日の予定」でいつでも見られる。' }),
+    el('h3', { text: '流れ方' }),
+    el('p', { text: '材料は入口から1つずつ入り、へびの形のラインを進む（マスの左上の数がラインの順番）。品が機械のマスに入ると、その機械が働く。出荷口に着いた品の値が売上になる。流れ方は毎回同じ。' }),
+    el('h3', { text: '機械' }),
+    el('p', { text: '加工（材料をお菓子に変える）・足す・掛ける・数（分ける・まとめる）・隣（上下左右の機械に効く）・育つ・お金・道（戻す）がある。隣はラインの順ではなく床の上下左右。' }),
+    el('p', { text: '同じ機械を買うと合体して Lv が上がる（最大 Lv3）。別に置くこともできる。' }),
+    el('h3', { text: '店とコイン' }),
+    el('p', { text: '注文を届けるとコインがもらえる（基本5、目標を越えた分も）。店では機械を買う・売る（半値）・入れ替え・床を広げる（列を足す）ができる。並べ替えはいつでも無料。' }),
+    el('h3', { text: 'こつ' }),
+    el('p', { text: '「見込みの売上」は、今の並びで流したときの売上。並べ替えるとすぐ変わる。マスの右下の数は、その機械が足す見込み。' }),
+    el('p', { text: '足す（＋）・掛ける（×）・数を増やす、の3つを組み合わせると大きく伸びる。たとえば型抜きで数を増やしてから名札で足す、箱詰めでまとめてから金の皿で掛ける。' }),
+  ], [el('button', { type: 'button', 'data-act': 'close' }, '閉じる')]);
+}
+
+function showPlan() {
+  const run = app.run;
+  if (!run) return;
+  const rows = run.orders.map((o, i) => {
+    const h = run.history[i];
+    return el('tr', { style: i === run.index ? { background: '#5a4650' } : null },
+      el('td', { text: `${o.day}日目・${o.slot + 1}` }),
+      el('td', { class: 'num', text: String((RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items).length) }),
+      el('td', { class: 'num', text: fmt(o.target) }),
+      el('td', { text: o.rule ? `大口：${RULES[o.rule].name}（${RULES[o.rule].text}）` : o.theme ? `${itemName(o.theme)}が多め` : '' }),
+      el('td', { class: 'num', text: h ? `${fmt(h.total)} ${h.ok ? '○' : '×'}` : '' }),
+    );
+  });
+  openDialog('5日の予定', [
+    el('p', { class: 'quiet', text: '注文の材料の数・目標・大口の決まりは、周回の始めから決まっている。' }),
+    el('table', {}, el('tr', {}, el('th', { text: '注文' }), el('th', { class: 'num', text: '材料' }), el('th', { class: 'num', text: '目標' }), el('th', { text: '決まり・材料' }), el('th', { class: 'num', text: '結果' })), rows),
+  ], [el('button', { type: 'button', 'data-act': 'close' }, '閉じる')]);
+}
+
+function showMenu() {
+  openDialog('メニュー', [
+    el('div', { class: 'choice-row' },
+      el('button', { type: 'button', 'data-act': 'close' }, '続ける'),
+      el('button', { type: 'button', 'data-act': 'title' }, 'タイトルへ（続きは残る）'),
+      el('button', { type: 'button', 'data-act': 'giveup' }, 'この周回をやめる'),
+    ),
+    el('p', { class: 'quiet', text: `版 ${VERSION}` }),
+  ], []);
+}
+
+function startRun(factory, stars) {
+  app.run = R.newRun({ factory, stars });
+  app.sel = null;
+  closeDialog();
+  afterChange();
+  if (!app.meta.helpShown) {
+    app.meta.helpShown = true;
+    save();
+    showHelp();
+  }
+}
+
+// ───── 押したとき ─────
+document.addEventListener('click', (ev) => {
+  const t = ev.target.closest('[data-act], [data-offer], [data-speed]');
+  if (!t) return;
+  if (t.dataset.speed) {
+    app.meta.speed = Number(t.dataset.speed);
+    player?.setSpeed(app.meta.speed);
+    save();
+    return renderControls();
+  }
+  if (t.dataset.offer !== undefined) {
+    app.sel = { where: 'shop', i: Number(t.dataset.offer) };
+    return render();
+  }
+  const act = t.dataset.act;
+  const run = app.run;
+  switch (act) {
+    case 'play': return playOrder();
+    case 'skip': return player?.skip();
+    case 'reroll': if (R.reroll(run)) { app.sel = null; afterChange(); } return;
+    case 'widen': if (R.widen(run)) afterChange(); return;
+    case 'buy-merge': return buySelected('merge');
+    case 'buy-new': return buySelected('new');
+    case 'sell':
+      if (app.sel?.where === 'floor' && R.sell(run, app.sel.r, app.sel.c)) { app.sel = null; afterChange(); }
+      return;
+    case 'unsel': app.sel = null; return render();
+    case 'close': return closeDialog();
+    case 'end': return showEnd();
+    case 'title': return showTitle();
+    case 'continue': return closeDialog();
+    case 'start': return startRun(t.dataset.factory, Number(t.dataset.stars));
+    case 'help': return showHelp();
+    case 'plan': return showPlan();
+    case 'menu': return showMenu();
+    case 'giveup':
+      app.run = null;
+      save();
+      return showTitle();
+    default:
+  }
+});
+
+window.addEventListener('resize', () => { if (!app.playing) render(); });
+$('floor').addEventListener('keydown', () => {});
+setupDrag();
+computePreview();
+render();
+showTitle();
+
+// 確かめ用（ブラウザの道具から状態を見る）
+window.__cc = { app, R, get player() { return player; } };

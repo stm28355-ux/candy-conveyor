@@ -4,9 +4,70 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Candy Conveyor</title>
+<meta name="description" content="お菓子工場の床に機械を並べ、流れてくる材料をお菓子に変えて売る、運の少ない周回型のゲーム">
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
-<h1>Candy Conveyor</h1>
-<p>お菓子工場のラインを組むゲーム（作っているところ）</p>
+<div id="app">
+  <header class="top">
+    <h1 class="logo"><span class="logo-icon" id="logo-icon" aria-hidden="true"></span>Candy Conveyor</h1>
+    <div class="run-info" id="run-info"></div>
+    <div class="coins" id="coins" title="コイン（店で使う）"></div>
+    <nav class="tools">
+      <button type="button" data-act="plan">5日の予定</button>
+      <button type="button" data-act="help">遊び方</button>
+      <button type="button" data-act="menu">メニュー</button>
+    </nav>
+  </header>
+
+  <section class="order-bar" id="order-bar" aria-label="今の注文"></section>
+
+  <main class="stage" id="stage">
+    <div class="side hopper" aria-label="入口">
+      <div class="side-label">入口</div>
+      <div class="hopper-box" id="hopper-box"></div>
+      <div class="side-sub" id="hopper-left"></div>
+    </div>
+    <div class="floor-wrap" id="floor-wrap">
+      <svg class="belt" id="belt" aria-hidden="true"></svg>
+      <div class="floor" id="floor"></div>
+      <div class="tokens" id="tokens" aria-hidden="true"></div>
+      <div class="fx" id="fx" aria-hidden="true"></div>
+    </div>
+    <div class="side exit" aria-label="出荷口">
+      <div class="side-label">出荷口</div>
+      <div class="sales" id="sales">0</div>
+      <div class="side-sub" id="sales-target"></div>
+    </div>
+  </main>
+
+  <section class="controls" id="controls">
+    <div class="forecast" id="forecast"></div>
+    <div class="play-buttons">
+      <button type="button" class="big" data-act="play" id="btn-play">流す</button>
+      <div class="speed" role="group" aria-label="速さ">
+        <button type="button" data-speed="1">×1</button>
+        <button type="button" data-speed="2">×2</button>
+        <button type="button" data-speed="4">×4</button>
+        <button type="button" data-act="skip" id="btn-skip">飛ばす</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="lower">
+    <div class="shop" id="shop" aria-label="店"></div>
+    <aside class="detail" id="detail" aria-live="polite"></aside>
+  </section>
+</div>
+
+<div class="dialog-back" id="dialog-back" hidden>
+  <div class="dialog" id="dialog" role="dialog" aria-modal="true">
+    <div class="dialog-head"><h2 id="dialog-title"></h2><button type="button" class="close" data-act="close" aria-label="閉じる">×</button></div>
+    <div class="dialog-body" id="dialog-body"></div>
+    <div class="dialog-foot" id="dialog-foot"></div>
+  </div>
+</div>
+
+<script type="module" src="src/ui/main.js"></script>
 </body>
 </html>
