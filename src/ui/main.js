@@ -400,7 +400,7 @@ function renderDetail() {
     el('p', { text: '1. 店の機械を押して選び、もう一度押すか、ここに出る「買う」を押す（床の空きマスに入る）' }),
     el('p', { text: '2. 機械を押して、ほかのマスを押すと並べ替え。見込みの売上がすぐ変わる' }),
     el('p', { text: '3. 「流す」で注文の材料が入口から流れる。目標に届けば次の注文へ' }),
-    el('p', { class: 'quiet', text: 'マスの右下の数は、その機械がこの注文で足す見込み。右上の数はラインの順番' }),
+    el('p', { class: 'quiet', text: 'マスの右下の数は、その機械がこの注文で足す見込み。右上の数はラインの順番（狭い画面では出ない）' }),
   );
 }
 
@@ -782,7 +782,7 @@ function showHelp() {
     el('h3', { text: '目当て' }),
     el('p', { text: '5日 × 3つの注文を、目標の売上に届けると勝ち。1日の3つ目は「大口の注文」で、目標が高く、決まりが1つある。5日分の大口の決まりは「5日の予定」でいつでも見られる。' }),
     el('h3', { text: '流れ方' }),
-    el('p', { text: '材料は入口から1つずつ入り、へびの形のラインを進む（マスの右上の数がラインの順番）。品が機械のマスに入ると、その機械が働く。出荷口に着いた品の値が売上になる。流れ方は毎回同じ。' }),
+    el('p', { text: '材料は入口から1つずつ入り、へびの形のラインを進む（広い画面では、マスの右上の数がラインの順番）。品が機械のマスに入ると、その機械が働く。出荷口に着いた品の値が売上になる。流れ方は毎回同じ。' }),
     el('div', { class: 'help-figs' }, helpFigure('line'), el('p', { class: 'quiet', text: '床が3×3 のとき。品は 1→2→…→9 の順に通る。床を広げると列が増え、ラインも長くなる。' })),
     el('h3', { text: '機械' }),
     el('p', { text: '加工（材料をお菓子に変える）・足す・掛ける・数（分ける・まとめる）・隣（上下左右の機械に効く）・育つ・お金・道（戻す）がある。隣はラインの順ではなく床の上下左右。' }),
@@ -805,15 +805,15 @@ function showPlan() {
   const rows = run.orders.map((o, i) => {
     const h = run.history[i];
     return el('tr', { style: i === run.index ? { background: '#5a4650' } : null },
-      el('td', { text: `${o.day}日目・${o.slot + 1}` }),
+      el('td', { class: 'nowrap', text: `${o.day}-${o.slot + 1}` }),
       el('td', { class: 'num', text: String((RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items).length) }),
       el('td', { class: 'num', text: fmt(o.target) }),
-      el('td', { text: o.rule ? `大口：${RULES[o.rule].name}（${ruleText(o.rule, run.factory)}）` : o.theme ? `${itemName(o.theme)}が多め` : '' }),
+      el('td', { class: 'plan-rule', text: o.rule ? `大口：${RULES[o.rule].name}（${ruleText(o.rule, run.factory)}）` : o.theme ? `${itemName(o.theme)}が多め` : '' }),
       el('td', { class: 'num', text: h ? `${fmt(h.total)} ${h.ok ? '○' : '×'}` : '' }),
     );
   });
   openDialog('5日の予定', [
-    el('p', { class: 'quiet', text: `注文の材料の数・目標・大口の決まりは、周回の始めから決まっている（周回の番号 ${run.seed}）。` }),
+    el('p', { class: 'quiet', text: `注文の「2-3」は2日目の3つ目。注文の材料の数・目標・大口の決まりは、周回の始めから決まっている（周回の番号 ${run.seed}）。` }),
     el('table', {}, el('tr', {}, el('th', { text: '注文' }), el('th', { class: 'num', text: '材料' }), el('th', { class: 'num', text: '目標' }), el('th', { text: '決まり・材料' }), el('th', { class: 'num', text: '結果' })), rows),
   ], [el('button', { type: 'button', 'data-act': 'close' }, '閉じる')]);
 }
@@ -1053,7 +1053,7 @@ document.addEventListener('click', (ev) => {
     case 'start': {
       const fac = t.dataset.factory;
       const st = Number(t.dataset.stars);
-      if (app.run && !app.run.result) return confirmDialog('新しくはじめる', '今の周回は消えます（記録は残りません）。新しくはじめますか？', 'はじめる', () => startRun(fac, st));
+      if (app.run && !app.run.result) return confirmDialog('新しくはじめる', '今の周回は消えます（記録は残りません）。新しくはじめますか？', 'はじめる', () => startRun(fac, st), 'title');
       return startRun(fac, st);
     }
     case 'help': return showHelp();
