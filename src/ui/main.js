@@ -542,7 +542,7 @@ function playOrder() {
         }
       }
     },
-    onShip(v) {
+    onShip(v, _e, skipping) {
       Sound.play('ship');
       const prev = app.sales;
       app.sales += v;
