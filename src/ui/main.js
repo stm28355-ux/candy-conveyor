@@ -289,19 +289,14 @@ function renderControls() {
 // はじめの案内（最初の周回の始めの3つの店だけ。消せる）
 function tipFor(run) {
   const meta = app.meta;
-  if (meta.tipsDone) return null;
-  if (run.index >= 3) {
-    meta.tipsDone = true;
-    save();
-    return null;
-  }
-  const machines = run.grid.flat().filter(Boolean).length;
-  const text = run.index === 0 && machines <= 1
-    ? '① 床に名札が1台ある。店の機械を選んで「買う」と、空きマスに入る'
+  if (meta.tipsDone || meta.runs > 0 || run.index >= 3) return null;
+  const bought = run.shop?.offers.some((o) => o.sold);
+  const text = run.index === 0 && !bought
+    ? '① 床に名札が1台ある。店の機械を選んで買うと、空きマスに入る（同じ機械なら合体）'
     : run.index === 0
-      ? '② 見込みの売上が目標に届いたら「流す」。マスを押してから別のマスを押すと並べ替え（無料）'
+      ? '② 見込みの売上が目標に届いたら「流す」。機械を押してから置きたいマスを押すと並べ替え（ドラッグでも・無料）'
       : '③ 届けるとコインが入り、店が変わる。機械のくわしい説明は メニュー → 図鑑';
-  return el('span', { class: 'grow tip' }, el('span', { text }), el('button', { type: 'button', class: 'tip-off', 'data-act': 'tips-off', title: '案内を消す' }, '案内を消す'));
+  return el('span', { class: 'grow tip' }, el('span', { text, title: text }), el('button', { type: 'button', class: 'tip-off', 'data-act': 'tips-off', title: '案内を消す' }, '案内を消す'));
 }
 
 function renderShop() {
@@ -358,7 +353,7 @@ function renderDetail() {
       el('p', { class: 'why', text: `使いどころ：${d.why}` }),
       m.id === 'mixer' ? el('p', { class: 'quiet', text: `レシピ：${recipesFor(run.factory)}` }) : null,
       st ? el('p', { class: 'quiet', text: `この注文での見込み：${st.triggers}回動いて ${st.gain > 0 ? '+' + fmt(st.gain) : '値は変えない'}` }) : null,
-      el('p', { class: 'quiet', text: `ライン ${indexOf(sel.r, sel.c, run.cols) + 1}番目。ほかのマスを押すと入れ替え（ドラッグでも動かせる）` }),
+      el('p', { class: 'quiet', text: `ライン ${indexOf(sel.r, sel.c, run.cols) + 1}番目。ほかのマスを押すと並べ替え（ドラッグでも動かせる）` }),
       el('div', { class: 'row' },
         el('button', { type: 'button', 'data-act': 'sell', disabled: app.playing }, `売る（+${Math.floor(m.paid / 2)} コイン）`),
         el('button', { type: 'button', 'data-act': 'unsel' }, '選ぶのをやめる'),
@@ -389,7 +384,7 @@ function renderDetail() {
   box.append(
     el('h3', { text: '手順' }),
     el('p', { text: '1. 店の機械を選び、ここに出る「買う」を押す（床の空きマスに入る）' }),
-    el('p', { text: '2. 機械を押して、ほかのマスを押すと入れ替え。見込みの売上がすぐ変わる' }),
+    el('p', { text: '2. 機械を押して、ほかのマスを押すと並べ替え。見込みの売上がすぐ変わる' }),
     el('p', { text: '3. 「流す」で注文の材料が入口から流れる。目標に届けば次の注文へ' }),
     el('p', { class: 'quiet', text: 'マスの右下の数は、その機械がこの注文で足す見込み。右上の数はラインの順番' }),
   );
@@ -490,8 +485,9 @@ function playOrder() {
   const before = { grid: run.grid, order: o, coins: run.coins, cols: run.cols };
   const res = R.play(run, { record: true });
   recordEnd(run);
-  save();
   for (const k of Object.keys(ITEMS)) if (res.events.some((e) => e.kind === k)) app.meta.seen.i[k] = true;
+  if (run.index >= 3) app.meta.tipsDone = true;
+  save();
   // 周回の中の働き（一番働いた機械に使う）
   run.uiStats = run.uiStats ?? {};
   for (const st of Object.values(res.stats)) run.uiStats[st.id] = (run.uiStats[st.id] ?? 0) + st.gain;
@@ -634,6 +630,7 @@ function openDialog(title, body, foot = [], opts = {}) {
 
 function closeDialog() {
   $('dialog-back').hidden = true;
+  app.from = null;
   $('dialog').dataset.kind = '';
   app.confirm = null;
   if (app.playing) return;
@@ -644,9 +641,9 @@ function closeDialog() {
 }
 
 // 確かめのダイアログ（はい で onOk）
-function confirmDialog(title, text, okLabel, onOk) {
+function confirmDialog(title, text, okLabel, onOk, cancelAct = 'close') {
   openDialog(title, [el('p', { text })], [
-    el('button', { type: 'button', 'data-act': 'close' }, 'やめておく'),
+    el('button', { type: 'button', 'data-act': cancelAct }, 'やめておく'),
     el('button', { type: 'button', class: 'big', 'data-act': 'confirm-ok' }, okLabel),
   ]);
   app.confirm = onOk;
@@ -729,7 +726,7 @@ function showHelp() {
     el('h3', { text: 'こつ' }),
     el('p', { text: '「見込みの売上」は、今の並びで流したときの売上。並べ替えるとすぐ変わる。マスの右下の数は、その機械が足す見込み。' }),
     el('p', { text: '足す（＋）・掛ける（×）・数を増やす、の3つを組み合わせると大きく伸びる。たとえば型抜きで数を増やしてから名札で足す、箱詰めでまとめてから金の皿で掛ける。' }),
-  ], [el('button', { type: 'button', 'data-act': 'close' }, '閉じる')]);
+  ], [backButton()]);
 }
 
 function showPlan() {
@@ -759,9 +756,9 @@ function showMenu() {
       el('button', { type: 'button', 'data-act': 'giveup' }, 'この周回をやめる'),
     ),
     el('div', { class: 'choice-row' },
-      el('button', { type: 'button', 'data-act': 'book' }, '図鑑'),
-      el('button', { type: 'button', 'data-act': 'records' }, '記録'),
-      el('button', { type: 'button', 'data-act': 'settings' }, '設定'),
+      el('button', { type: 'button', 'data-act': 'book', 'data-from': 'menu' }, '図鑑'),
+      el('button', { type: 'button', 'data-act': 'records', 'data-from': 'menu' }, '記録'),
+      el('button', { type: 'button', 'data-act': 'settings', 'data-from': 'menu' }, '設定'),
     ),
     el('p', { class: 'quiet', text: `版 ${VERSION}` }),
   ], []);
@@ -776,7 +773,7 @@ function backButton() {
 }
 
 // お菓子の作り方（加工の機械・混ぜ鍋のレシピ）
-const MAKER_TEXT = { flour: ['mill', '小麦から'], bread: ['oven', '小麦粉から'], cookie: ['oven', '生地から'], roastBerry: ['oven', 'いちごから'], cream: ['whisk', '牛乳から'], icecream: ['churner', '牛乳から'], shaved: ['shaver', '氷から'], roasted: ['roaster', 'カカオから'], crushed: ['roaster', 'ナッツから'], choco: ['chocoPot', '焙煎カカオから'], box: ['boxer', '品をまとめて'], mix: ['mixer', 'レシピのない2個から'] };
+const MAKER_TEXT = { flour: ['mill', '小麦から'], bread: ['oven', '小麦粉から'], cookie: ['oven', '生地から'], roastBerry: ['oven', 'いちごから'], cream: ['whisk', '牛乳から'], icecream: ['churner', '牛乳・クリームから'], shaved: ['shaver', '氷から'], roasted: ['roaster', 'カカオから'], crushed: ['roaster', 'ナッツから'], choco: ['chocoPot', '焙煎カカオから'], box: ['boxer', '3個をまとめて'], mix: ['mixer', 'レシピのない2個から'] };
 function howMade(kind) {
   const ways = [];
   const mk = MAKER_TEXT[kind];
@@ -802,7 +799,8 @@ function bookItems(fid) {
 }
 
 function showBook(fid, tab) {
-  fid = fid ?? app.bookFactory ?? app.run?.factory ?? 'bake';
+  fid = fid ?? app.run?.factory ?? app.bookFactory ?? 'bake';
+  if (!(app.meta.unlocked[fid] ?? 0)) fid = 'bake';
   tab = tab ?? app.bookTab ?? 'm';
   app.bookFactory = fid;
   app.bookTab = tab;
@@ -971,15 +969,22 @@ document.addEventListener('click', (ev) => {
         app.meta = defaultMeta();
         app.run = null;
         app.from = null;
+        app.bookFactory = null;
+        app.sel = null;
         save();
+        computePreview();
+        render();
         showTitle();
-      });
+      }, 'settings');
     case 'plan': return showPlan();
     case 'menu': return showMenu();
     case 'giveup':
       return confirmDialog('この周回をやめる', '今の周回は消えます（記録は残りません）。やめますか？', 'やめる', () => {
         app.run = null;
+        app.sel = null;
         save();
+        computePreview();
+        render();
         showTitle();
       });
     default:

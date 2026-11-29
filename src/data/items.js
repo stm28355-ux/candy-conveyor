@@ -73,6 +73,8 @@ export const MIX_RECIPES = [
   { a: 'cookie', b: 'jam', out: 'tart', bonus: 6 },
   { a: 'cake', b: 'berry', out: 'shortcake', bonus: 8 },
   { a: 'bread', b: 'berryCream', out: 'shortcake', bonus: 8 },
+  { a: 'cake', b: 'jam', out: 'shortcake', bonus: 9 },
+  { a: 'roastBerry', b: 'sugar', out: 'jam', bonus: 4 },
   // 氷菓子
   { a: 'shaved', b: 'berry', out: 'berryIce', bonus: 4 },
   { a: 'shaved', b: 'jam', out: 'berryIce', bonus: 6 },

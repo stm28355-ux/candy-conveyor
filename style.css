@@ -124,7 +124,7 @@ button.on { background: var(--accent2); }
 /* 店と説明 */
 .lower { display: grid; grid-template-columns: 1fr 320px; gap: 8px; height: 230px; }
 .shop { background: var(--panel); border-radius: 10px; padding: 8px; display: flex; flex-direction: column; gap: 6px; overflow: hidden; }
-.shop-head { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--sub); height: 30px; }
+.shop-head { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--sub); height: 34px; }
 .shop-head .grow { flex: 1; }
 .shop-cards { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; flex: 1; min-height: 0; }
 .card {
@@ -229,11 +229,16 @@ button.danger { color: #a02c2c; border-color: #a02c2c; }
 :root { --quiet: #bea79e; }
 .tools button, .speed button, .shop-head button, .detail .row button, .choice-row button { min-height: 32px; }
 .speed button { padding: 3px 10px; }
-.shop-head { height: 34px; }
 .shop-head .tip .tip-off { min-height: 26px; }
 .card .rar, .card .price { color: #7a4f1f; }
 .cell .lv, .cell .gain { font-size: clamp(11px, calc(var(--cell) * 0.14), 12px); background: rgba(43, 29, 34, 0.8); border-radius: 4px; padding: 0 3px; line-height: 1.35; }
 .cell .order-no { font-size: 11px; color: rgba(255, 255, 255, 0.6); }
 @media (max-width: 860px) {
-  .tools button, .speed button, .shop-head button, .detail .row button, .choice-row button, .dialog-foot button { min-height: 44px; }
+  .tools button, .speed button, .shop-head button, .detail .row button, .choice-row button, .dialog-foot button, .shop-head .tip .tip-off { min-height: 44px; }
+  .shop { height: auto; min-height: 260px; }
+  .shop-cards { min-height: 170px; }
+  .dialog-foot { flex-wrap: wrap; }
+}
+@media (max-width: 480px) {
+  .cell .order-no { display: none; }
 }
