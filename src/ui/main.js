@@ -3,14 +3,14 @@ import * as R from '../core/run.js';
 import { runOrder } from '../core/sim.js';
 import { pathCells, indexOf, ROWS } from '../core/line.js';
 import { MACHINES, machineText } from '../data/machines.js';
-import { ITEMS, itemName, MIX_RECIPES } from '../data/items.js';
+import { ITEMS, itemName, MIX_RECIPES, TAG_NAMES } from '../data/items.js';
 import { RULES } from '../data/rules.js';
 import { FACTORIES } from '../data/factories.js';
 import { BALANCE } from '../data/balance.js';
 import { itemSvg, machineSvg } from '../art/sprites.js';
 import { fmt, el } from './format.js';
 import { VERSION } from '../version.js';
-import { loadSave, writeSave } from './save.js';
+import { loadSave, writeSave, defaultMeta } from './save.js';
 import { Player } from './player.js';
 
 const $ = (id) => document.getElementById(id);
@@ -655,7 +655,8 @@ function showTitle() {
     body.push(card);
   }
   body.push(el('p', { class: 'quiet', text: `版 ${VERSION}・周回 ${meta.runs}回・全部届けた ${meta.wins}回` }));
-  foot.push(el('button', { type: 'button', 'data-act': 'help' }, '遊び方'));
+  for (const [act, label] of [['help', '遊び方'], ['settings', '設定'], ['records', '記録'], ['book', '図鑑']]) foot.unshift(el('button', { type: 'button', 'data-act': act, 'data-from': 'title' }, label));
+  app.from = null;
   openDialog('Candy Conveyor', body, foot, { noClose: !app.run });
 }
 
@@ -702,8 +703,136 @@ function showMenu() {
       el('button', { type: 'button', 'data-act': 'title' }, 'タイトルへ（続きは残る）'),
       el('button', { type: 'button', 'data-act': 'giveup' }, 'この周回をやめる'),
     ),
+    el('div', { class: 'choice-row' },
+      el('button', { type: 'button', 'data-act': 'book' }, '図鑑'),
+      el('button', { type: 'button', 'data-act': 'records' }, '記録'),
+      el('button', { type: 'button', 'data-act': 'settings' }, '設定'),
+    ),
     el('p', { class: 'quiet', text: `版 ${VERSION}` }),
   ], []);
+}
+
+// ───── 図鑑・記録・設定（周回の外の画面） ─────
+// 開いた元がタイトルなら、閉じるとタイトルへ戻る
+function backButton() {
+  return app.from === 'title'
+    ? el('button', { type: 'button', 'data-act': 'title' }, 'タイトルへ')
+    : el('button', { type: 'button', 'data-act': 'close' }, '閉じる');
+}
+
+// お菓子の作り方（加工の機械・混ぜ鍋のレシピ）
+const MAKER_TEXT = { flour: ['mill', '小麦から'], bread: ['oven', '小麦粉から'], cookie: ['oven', '生地から'], roastBerry: ['oven', 'いちごから'], cream: ['whisk', '牛乳から'], icecream: ['churner', '牛乳から'], shaved: ['shaver', '氷から'], roasted: ['roaster', 'カカオから'], crushed: ['roaster', 'ナッツから'], choco: ['chocoPot', '焙煎カカオから'], box: ['boxer', '品をまとめて'], mix: ['mixer', 'レシピのない2個から'] };
+function howMade(kind) {
+  const ways = [];
+  const mk = MAKER_TEXT[kind];
+  if (mk && MACHINES[mk[0]]) ways.push(`${mk[1]}${MACHINES[mk[0]].name}で`);
+  for (const r of MIX_RECIPES) if (r.out === kind) ways.push(`混ぜ鍋で ${itemName(r.a)}＋${itemName(r.b)}`);
+  return ways;
+}
+
+function bookItems(fid) {
+  const f = FACTORIES[fid];
+  const raw = f.items.map(([k]) => k);
+  const made = new Set();
+  for (const id of f.machines) for (const k of MAKES[id] ?? []) made.add(k);
+  const have = new Set([...raw, ...made]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const r of MIX_RECIPES) if (have.has(r.a) && have.has(r.b) && !have.has(r.out)) { have.add(r.out); made.add(r.out); grew = true; }
+  }
+  if (f.machines.includes('boxer')) made.add('box');
+  if (f.machines.includes('mixer')) made.add('mix');
+  return { raw, made: [...made] };
+}
+
+function showBook(fid, tab) {
+  fid = fid ?? app.bookFactory ?? app.run?.factory ?? 'bake';
+  tab = tab ?? app.bookTab ?? 'm';
+  app.bookFactory = fid;
+  app.bookTab = tab;
+  const meta = app.meta;
+  const f = FACTORIES[fid];
+  const tabBtn = (id, tb, label, on, disabled) => el('button', { type: 'button', 'data-act': 'book', 'data-factory': id, 'data-tab': tb, class: on ? 'on' : null, disabled, 'aria-pressed': on ? 'true' : 'false' }, label);
+  const body = [
+    el('div', { class: 'choice-row book-tabs' },
+      Object.entries(FACTORIES).map(([id, ff]) => tabBtn(id, tab, ff.short, id === fid, !(meta.unlocked[id] ?? 0))),
+    ),
+    el('div', { class: 'choice-row book-tabs' },
+      tabBtn(fid, 'm', '機械', tab === 'm', false),
+      tabBtn(fid, 'i', 'お菓子', tab === 'i', false),
+    ),
+  ];
+  if (tab === 'm') {
+    const ids = f.machines;
+    const seenN = ids.filter((id) => meta.seen.m[id]).length;
+    body.push(el('p', { class: 'quiet', text: `買った機械 ${seenN} / ${ids.length}。まだ買っていない機械は、店で買うと説明が開く。` }));
+    for (const id of ids) {
+      const d = MACHINES[id];
+      if (!meta.seen.m[id]) {
+        body.push(el('div', { class: 'book-row unseen' }, el('span', { class: 'book-icon', text: '？' }), el('div', {}, el('b', { text: d.name }), el('div', { class: 'quiet', text: `${GROUP_NAMES[d.group]}・${RARITY_NAMES[d.rarity]}` }))));
+        continue;
+      }
+      body.push(el('div', { class: 'book-row' },
+        el('span', { class: 'book-icon', html: machineSvg(id, 40) }),
+        el('div', {},
+          el('b', { text: d.name }), el('span', { class: 'quiet', text: `　${GROUP_NAMES[d.group]}・${RARITY_NAMES[d.rarity]}` }),
+          el('ul', { class: 'lv-list' }, [1, 2, 3].map((lv) => el('li', { text: `Lv${lv}：${d.text(lv, null)}` }))),
+          el('div', { class: 'quiet', text: `使いどころ：${d.why}` }),
+        )));
+    }
+  } else {
+    const { raw, made } = bookItems(fid);
+    const seenN = made.filter((k) => meta.seen.i[k]).length;
+    body.push(el('h3', { text: '材料' }));
+    body.push(el('div', { class: 'book-chips' }, raw.map((k) => el('span', { class: 'chip' }, el('span', { html: itemSvg(k, 28) }), `${itemName(k)}（値${ITEMS[k].value}・${ITEMS[k].tags.map((t) => TAG_NAMES[t]).join('・')}）`))));
+    body.push(el('h3', { text: `お菓子（作った ${seenN} / ${made.length}）` }));
+    for (const k of made) {
+      const d = ITEMS[k];
+      const seen = meta.seen.i[k];
+      body.push(el('div', { class: `book-row${seen ? '' : ' unseen'}` },
+        seen ? el('span', { class: 'book-icon', html: itemSvg(k, 40) }) : el('span', { class: 'book-icon', text: '？' }),
+        el('div', {},
+          el('b', { text: seen ? d.name : '？？？' }),
+          seen ? el('span', { class: 'quiet', text: `　印：${d.tags.length ? d.tags.map((t) => TAG_NAMES[t]).join('・') : 'なし'}` }) : null,
+          el('div', { class: 'quiet', text: `作り方：${howMade(k).join('／') || '-'}` }),
+        )));
+    }
+  }
+  openDialog('図鑑', body, [backButton()], { kind: 'book' });
+}
+
+function showRecords() {
+  const meta = app.meta;
+  const rows = [];
+  for (const [fid, f] of Object.entries(FACTORIES)) {
+    for (const s of [1, 2, 3]) {
+      const b = meta.best[`${fid}-${s}`];
+      rows.push(el('tr', {},
+        el('td', { text: `${f.short} ★${s}` }),
+        el('td', { class: 'num', text: b ? `${b.reached} / 15` : '-' }),
+        el('td', { class: 'num', text: b ? fmt(b.total) : '-' }),
+        el('td', { text: (meta.cleared[fid] ?? 0) >= s ? '全部届けた' : '' }),
+      ));
+    }
+  }
+  openDialog('記録', [
+    el('p', { text: `周回 ${meta.runs}回・全部届けた ${meta.wins}回` }),
+    el('table', {}, el('tr', {}, el('th', { text: '工場' }), el('th', { class: 'num', text: '届けた注文' }), el('th', { class: 'num', text: '一番の売上（1注文）' }), el('th', { text: '' })), rows),
+    el('p', { class: 'quiet', text: '届けた注文の数が一番多かった周回を残す（同じ数なら売上の大きい方）。' }),
+  ], [backButton()]);
+}
+
+function showSettings() {
+  const meta = app.meta;
+  openDialog('設定', [
+    el('h3', { text: 'はじめの速さ' }),
+    el('p', { class: 'quiet', text: '流すときの速さ。流している間も、×1・×2・×4 で変えられる。' }),
+    el('div', { class: 'choice-row' }, [1, 2, 4].map((s) => el('button', { type: 'button', 'data-act': 'set-speed', 'data-v': s, class: meta.speed === s ? 'on' : null, 'aria-pressed': meta.speed === s ? 'true' : 'false' }, `×${s}`))),
+    el('h3', { text: 'データ' }),
+    el('p', { class: 'quiet', text: '開いた工場・★・記録・図鑑・続きの周回を全部消して、はじめからにする。' }),
+    el('div', { class: 'choice-row' }, el('button', { type: 'button', 'data-act': 'wipe', class: 'danger' }, 'データを消す')),
+  ], [backButton()]);
 }
 
 function startRun(factory, stars) {
@@ -736,6 +865,7 @@ document.addEventListener('click', (ev) => {
   }
   const act = t.dataset.act;
   const run = app.run;
+  if (t.dataset.from) app.from = t.dataset.from;
   if (app.playing && !['skip', 'help', 'close'].includes(act)) return;
   switch (act) {
     case 'confirm-ok': {
@@ -771,6 +901,22 @@ document.addEventListener('click', (ev) => {
       return startRun(fac, st);
     }
     case 'help': return showHelp();
+    case 'book': return showBook(t.dataset.factory, t.dataset.tab);
+    case 'records': return showRecords();
+    case 'settings': return showSettings();
+    case 'set-speed':
+      app.meta.speed = Number(t.dataset.v);
+      save();
+      renderControls();
+      return showSettings();
+    case 'wipe':
+      return confirmDialog('データを消す', '開いた工場・★・記録・図鑑・続きの周回が全部消えます。元には戻せません。消しますか？', '消す', () => {
+        app.meta = defaultMeta();
+        app.run = null;
+        app.from = null;
+        save();
+        showTitle();
+      });
     case 'plan': return showPlan();
     case 'menu': return showMenu();
     case 'giveup':

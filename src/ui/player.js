@@ -42,7 +42,7 @@ export class Player {
 
   setSpeed(s) { this.speed = s; }
 
-  tickMs() { return 300 / this.speed; }
+  tickMs() { return 260 / this.speed; }
 
   loop(now) {
     const dt = Math.min(250, now - this.last);
