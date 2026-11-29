@@ -158,6 +158,7 @@ export function runOrder({ grid, items, rule = null, factory = 'bake' }, opts = 
     const times = 1 + extra[cell.r][cell.c];
     const before = t.value;
     const kindBefore = t.kind;
+    const mark0 = `${t.tags.join()}|${t.layers}|${tokens.length}|${coins}|${stats[m.uid].gain}`;
     cur = m;
     t.moved = false;
     if (def.hold) {
@@ -169,7 +170,9 @@ export function runOrder({ grid, items, rule = null, factory = 'bake' }, opts = 
       }
     }
     stats[m.uid].triggers++;
-    if (record) events.push({ tick, type: 'work', uid: m.uid, token: t.id, before, after: t.value, kindBefore, kind: t.kind, held: t.held });
+    // 何か変わったか（値・種類・印・層・数・コイン・ためた・戻した）。変わらなければ画面は弾ませない
+    const changed = t.value !== before || t.kind !== kindBefore || t.held || t.moved || t.gone || `${t.tags.join()}|${t.layers}|${tokens.length}|${coins}|${stats[m.uid].gain}` !== mark0;
+    if (record) events.push({ tick, type: 'work', uid: m.uid, token: t.id, before, after: t.value, kindBefore, kind: t.kind, held: t.held, changed });
     cur = null;
   };
 

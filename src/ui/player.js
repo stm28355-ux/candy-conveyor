@@ -114,7 +114,7 @@ export class Player {
     for (const list of groups.values()) {
       if (list.length < 2) { list[0][1].style.marginLeft = ''; continue; }
       list.sort((a, b) => a[0] - b[0]);
-      list.forEach(([, e], i) => { e.style.marginLeft = `${-20 + (i - (list.length - 1) / 2) * 14}px`; });
+      list.forEach(([, e], i) => { e.style.marginLeft = `${-20 + (i - (list.length - 1) / 2) * 22}px`; });
     }
     for (const [id, e] of this.els) {
       if (!seen.has(id) && !prevMap.has(id)) {
