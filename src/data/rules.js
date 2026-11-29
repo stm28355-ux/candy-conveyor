@@ -35,19 +35,19 @@ export const RULES = {
   },
   noNear: {
     name: '風が止まる',
-    text: '隣に効く機械（送風機・看板）が動かない',
+    text: '隣に効く機械が動かない',
     mul: 0.8,
     disabled(r, c, def) { return def.group === 'near'; },
   },
   noMul: {
     name: '掛け算なし',
-    text: '掛ける機械（包み紙・飾り台・金の皿）が動かない',
+    text: '掛ける機械が動かない',
     mul: 0.9,
     disabled(r, c, def) { return def.group === 'mul'; },
   },
   noCount: {
     name: '型と箱の休み',
-    text: '数を変える機械（型抜き・箱詰め）が動かない',
+    text: '数を変える機械が動かない',
     mul: 0.6,
     disabled(r, c, def) { return def.group === 'count'; },
   },

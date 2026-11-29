@@ -159,8 +159,8 @@ test('氷菓子の工場：冷たい品は進むごとに溶け、保冷の品�
   // 15 → 14 → 13 → 12（3回動いて出荷）
   assert.equal(runOrder({ grid: g(), items: ['milk'], factory: 'ice' }).total, 12);
   const kept = lineGrid(2, [M('tag', 3), M('tag', 3), M('tag', 3), M('freezer'), M('cooler')]);
-  // 15 → 14（保冷箱へ動く）→ 保冷 ＋2 ＝ 16 → もう溶けない
-  assert.equal(runOrder({ grid: kept, items: ['milk'], factory: 'ice' }).total, 16);
+  // 15 → 14（保冷箱へ動く）→ 保冷 ＋1 ＝ 15 → もう溶けない
+  assert.equal(runOrder({ grid: kept, items: ['milk'], factory: 'ice' }).total, 15);
 });
 
 test('チョコレートの工場：層は売るときに掛かる', () => {
@@ -188,4 +188,18 @@ test('かき氷機は、型抜きで分けた氷を分け直さない', () => {
   assert.equal(r.shippedCount, 2);
   // 1 → 60% 切り上げ 1 ×2 → それぞれかき氷 ＋2
   assert.equal(r.total, 2 * 3);
+});
+
+test('混ぜ鍋で混ぜても、保冷の印は残る', () => {
+  const r = runOrder({ grid: lineGrid(2, [M('churner'), M('cooler'), M('mixer')]), items: ['milk', 'berry'], factory: 'ice' }, { record: true });
+  const kinds = r.frames.flatMap((f) => f.tokens).filter((t) => t.kind === 'parfait');
+  assert.ok(kinds.length > 0, 'パフェができる');
+  assert.ok(kinds.every((t) => t.keep), 'パフェに保冷の印が残る');
+});
+
+test('大口の決まりは、氷菓子・チョコの機械も止める', async () => {
+  const { RULES } = await import('../src/data/rules.js');
+  for (const [rule, ids] of [['noMul', ['parfaitGlass', 'temper', 'goldLeaf']], ['noCount', ['shaver', 'mold']], ['noNear', ['frostSign']]]) {
+    for (const id of ids) assert.ok(RULES[rule].disabled(0, 0, MACHINES[id]), `${rule} が ${id} を止める`);
+  }
 });

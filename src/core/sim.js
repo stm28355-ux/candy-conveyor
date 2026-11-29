@@ -116,8 +116,9 @@ export function runOrder({ grid, items, rule = null, factory = 'bake' }, opts = 
         p.held = false;
         if (record) events.push({ tick, type: 'merged', uid: cur?.uid, token: p.id, into: t.id });
       }
+      const carried = ['keep', 'cold'].filter((x) => [t, ...parts].some((p) => p.tags.includes(x)) && !tags.includes(x));
       t.kind = kind;
-      t.tags = tags.slice();
+      t.tags = [...tags, ...carried]; // 保冷・冷たいは混ぜても残す
       t.extra = tags.filter((x) => !(ITEMS[kind]?.tags ?? []).includes(x)); // 種類の印でない物は残す
       t.value = value;
       t.layers = Math.max(t.layers ?? 0, ...parts.map((p) => p.layers ?? 0));
@@ -172,9 +173,14 @@ export function runOrder({ grid, items, rule = null, factory = 'bake' }, opts = 
     cur = null;
   };
 
+  let factoryGain = 0;
   const ship = (t) => {
     if (ruleDef?.onShip) ruleDef.onShip(t);
-    if (fr?.onShip) fr.onShip(t);
+    if (fr?.onShip) {
+      const v0 = t.value;
+      fr.onShip(t);
+      factoryGain += t.value - v0; // 工場の決まり（層）で増えた分。どの機械の働きにも入らないので別に数える
+    }
     t.shipped = true;
     total += t.value;
     if (record) events.push({ tick, type: 'ship', token: t.id, value: t.value, kind: t.kind });
@@ -224,5 +230,5 @@ export function runOrder({ grid, items, rule = null, factory = 'bake' }, opts = 
   }
 
   const gridAfter = g.map((row) => row.map((m) => (m ? { uid: m.uid, id: m.id, lv: m.lv, state: m.state } : null)));
-  return { total, coins, ticks: tick, stats, frames, events, gridAfter, shippedCount: tokens.filter((t) => t.shipped).length };
+  return { total, coins, factoryGain, ticks: tick, stats, frames, events, gridAfter, shippedCount: tokens.filter((t) => t.shipped).length };
 }

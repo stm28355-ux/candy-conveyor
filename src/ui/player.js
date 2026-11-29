@@ -148,7 +148,7 @@ export class Player {
       e.dataset.b = b;
       e.querySelector('.badge').textContent = b;
     }
-    const melt = t.cold && !t.keep ? '1' : '';
+    const melt = t.cold && !t.keep && value >= 10 ? '1' : ''; // 小さい値は四捨五入で減らないので色を付けない
     if (e.dataset.melt !== melt) e.dataset.melt = melt;
     e.dataset.at = String(at);
     const { x, y } = this.pointAt(at);

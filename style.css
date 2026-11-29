@@ -188,6 +188,9 @@ button.on { background: var(--accent2); }
 .result-times { text-align: center; font-weight: bold; color: #ffd84a; margin: -4px 0 8px; font-size: 18px; }
 .factory-rule { font-size: 12px; line-height: 14px; color: #a8d8ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (prefers-reduced-motion: reduce) { .title-belt { animation: none; } }
+@media (max-width: 860px) { .factory-rule { white-space: normal; } }
+/* スマホの細いマスでは、品が重なると印がつながって読めないので出さない（層は図鑑と遊び方で説明） */
+@media (max-width: 480px) { .token .badge { display: none; } }
 .choice-row { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
 .choice-row button { min-width: 140px; }
 .factory-card { background: var(--panel2); border-radius: 10px; padding: 10px; margin-bottom: 8px; }

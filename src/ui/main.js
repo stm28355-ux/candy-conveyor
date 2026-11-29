@@ -151,16 +151,24 @@ function renderOrder() {
   const target = el('div', { class: 'order-target' }, el('div', { class: 'label', text: '目標の売上' }), el('div', { class: 'num', text: fmt(o.target) }));
   let ruleBox;
   if (big) {
-    ruleBox = el('div', { class: 'order-rule' }, el('b', { text: `決まり：${RULES[o.rule].name}` }), el('div', { text: RULES[o.rule].text }));
+    ruleBox = el('div', { class: 'order-rule' }, el('b', { text: `決まり：${RULES[o.rule].name}` }), el('div', { text: ruleText(o.rule, run.factory) }));
   } else {
     const bigToday = run.orders.find((x) => x.day === o.day && x.rule);
     ruleBox = el('div', { class: 'order-rule' },
       el('div', { text: `今日の大口（3つ目）：目標 ${fmt(bigToday.target)}` }),
       el('b', { text: RULES[bigToday.rule].name }),
-      el('div', { text: RULES[bigToday.rule].text }),
+      el('div', { text: ruleText(bigToday.rule, run.factory) }),
     );
   }
   bar.append(main, target, ruleBox);
+}
+
+// 大口の決まりの文。止まる機械があれば、この工場の店に出る機械から名前を足す
+function ruleText(id, fid) {
+  const r = RULES[id];
+  if (!r.disabled) return r.text;
+  const names = FACTORIES[fid].machines.filter((k) => r.disabled(0, 0, MACHINES[k])).map((k) => MACHINES[k].name);
+  return names.length ? `${r.text}（${names.join("・")}）` : r.text;
 }
 
 // 見せる材料の並び（小麦だけ・品薄・焦げた2個 などの決まりも入れる）
@@ -552,10 +560,10 @@ function playOrder() {
       $('sales').textContent = fmt(app.sales);
       // 桁が上がったときだけ出荷口の数字を大きく弾ませる（ふだんは小さく）
       const big = String(Math.floor(app.sales)).length > String(Math.floor(prev)).length && app.sales >= 1000;
-      $('sales').animate([{ transform: 'scale(1)' }, { transform: big ? 'scale(1.35)' : 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: big ? 360 : 140 });
+      if (!REDUCED) $('sales').animate([{ transform: 'scale(1)' }, { transform: big ? 'scale(1.35)' : 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: big ? 360 : 140 });
       // 1万・100万・1億・1兆を越えた瞬間だけ、出荷口の上に知らせを浮かべる（飛ばしたときは出さない）
       const mark = MILESTONES.find((m) => prev < m && app.sales >= m);
-      if (mark && !skipping) milestonePop(`${fmt(mark)} 突破！`);
+      if (mark && !skipping && !REDUCED) milestonePop(`${fmt(mark)} 突破！`);
     },
     onDone() {
       document.body.classList.remove('playing');
@@ -569,11 +577,14 @@ function playOrder() {
   void shownRun;
 }
 
+const REDUCED = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const MILESTONES = [1e12, 1e8, 1e6, 1e4];
 function milestonePop(text) {
   Sound.play('merge');
   const pop = el('div', { class: 'milestone', text, 'aria-hidden': 'true' });
-  $('sales').parentElement.append(pop);
+  const sales = $('sales');
+  pop.style.top = `${sales.offsetTop - 18}px`;
+  sales.parentElement.append(pop);
   const a = pop.animate([
     { transform: 'translate(-50%, 0) scale(0.6)', opacity: 0 },
     { transform: 'translate(-50%, -14px) scale(1.15)', opacity: 1, offset: 0.25 },
@@ -605,6 +616,7 @@ function showResult(before, res) {
         el('tr', {}, el('th', { text: '合計' }), el('th', { class: 'num', text: `+${h.coins}` })),
       ),
       best && best.gain > 0 ? el('p', { text: `一番働いた機械：${MACHINES[best.id].name}（+${fmt(best.gain)}）` }) : null,
+      res.factoryGain > 0 ? el('p', { text: `層で増えた売上：+${fmt(res.factoryGain)}（売るときに ×（1＋層×0.5））` }) : null,
       run.result === 'won' ? el('p', { text: '5日分の注文を全部届けた！' }) : el('p', { class: 'quiet', text: '次は店で機械を買って、並べ直す' }),
     ], [el('button', { type: 'button', class: 'big', 'data-act': run.result === 'won' ? 'end' : 'close' }, run.result === 'won' ? 'まとめを見る' : '店へ')], { noClose: true });
   } else {
@@ -631,9 +643,14 @@ function recordEnd(run) {
   if (run.result === 'won') {
     meta.wins++;
     meta.cleared[run.factory] = Math.max(meta.cleared[run.factory] ?? 0, run.stars);
-    meta.unlocked[run.factory] = Math.min(3, Math.max(meta.unlocked[run.factory] ?? 1, run.stars + 1));
+    const was = meta.unlocked[run.factory] ?? 1;
+    meta.unlocked[run.factory] = Math.min(3, Math.max(was, run.stars + 1));
+    run.newStar = meta.unlocked[run.factory] > was;
     const next = FACTORIES[run.factory].next;
-    if (next) meta.unlocked[next] = Math.max(meta.unlocked[next] ?? 0, 1);
+    if (next) {
+      run.newFactory = !(meta.unlocked[next] >= 1);
+      meta.unlocked[next] = Math.max(meta.unlocked[next] ?? 0, 1);
+    }
   }
 }
 
@@ -650,8 +667,8 @@ function showEnd() {
   save();
   openDialog(won ? '周回のまとめ：全部届けた！' : '周回のまとめ', [
     el('p', { text: `${FACTORIES[finished.factory].name} ★${finished.stars}：届けた注文 ${reached} / 15` }),
-    won && finished.stars < 3 ? el('p', { text: `★${finished.stars + 1} が開いた（目標が上がる）` }) : null,
-    won && FACTORIES[finished.factory].next ? el('p', { text: `${FACTORIES[FACTORIES[finished.factory].next].name}が開いた` }) : null,
+    finished.newStar ? el('p', { text: `★${finished.stars + 1} が開いた（目標が上がる）` }) : null,
+    finished.newFactory ? el('p', { text: `${FACTORIES[FACTORIES[finished.factory].next].name}が開いた` }) : null,
     top.length ? el('p', { text: `よく働いた機械：${top.map(([id, g]) => `${MACHINES[id].name}（+${fmt(g)}）`).join('、')}` }) : null,
     el('table', {}, el('tr', {}, el('th', { text: '注文' }), el('th', { class: 'num', text: '売上' }), el('th', { class: 'num', text: '目標' }), el('th', { text: '' })), rows),
   ], [el('button', { type: 'button', class: 'big', 'data-act': 'title' }, 'タイトルへ')], { noClose: true });
@@ -705,7 +722,7 @@ function showTitle() {
     const maxStar = meta.unlocked[fid] ?? 0;
     const card = el('div', { class: `factory-card${maxStar ? '' : ' locked'}` },
       el('b', { text: f.name }),
-      el('div', { class: 'quiet', text: maxStar ? `届いた★：${meta.cleared[fid] ?? 0}` : '前の工場を最後まで届けると開く' }),
+      el('div', { class: 'quiet', text: maxStar ? `届いた★：${meta.cleared[fid] ?? 0}${f.rule ? `・工場の決まり「${FACTORY_RULES[f.rule].name}」` : ''}` : '前の工場を最後まで届けると開く' }),
       el('div', { class: 'choice-row' }, [1, 2, 3].map((s) => el('button', { type: 'button', 'data-act': 'start', 'data-factory': fid, 'data-stars': s, disabled: s > maxStar }, `★${s} ではじめる`))),
     );
     body.push(card);
@@ -764,6 +781,9 @@ function showHelp() {
     el('p', { text: '同じ機械を買うと合体して Lv が上がる（最大 Lv3）。別に置くこともできる。' }),
     el('h3', { text: '店とコイン' }),
     el('p', { text: '注文を届けるとコインがもらえる（基本5、目標を越えた分も）。店では機械を買う・売る（半値）・入れ替え・床を広げる（列を足す）ができる。並べ替えはいつでも無料。' }),
+    el('h3', { text: '工場' }),
+    el('p', { text: '焼き菓子の工場を★1 で届けると氷菓子の工場、氷菓子を届けるとチョコレートの工場が開く。工場ごとに材料と店に出る機械が違い、決まりが1つ足される。' }),
+    el('p', { text: '氷菓子「溶ける」：冷たい品は1マス進むごとに値が5%減る（値が小さいうちは減らない）。保冷の印（❄）があれば減らない。チョコ「層」：売るとき値が ×（1＋層×0.5）になる。流れている品の右上に「層N」が出る。' }),
     el('h3', { text: 'こつ' }),
     el('p', { text: '「見込みの売上」は、今の並びで流したときの売上。並べ替えるとすぐ変わる。マスの右下の数は、その機械が足す見込み。' }),
     el('p', { text: '足す（＋）・掛ける（×）・数を増やす、の3つを組み合わせると大きく伸びる。たとえば型抜きで数を増やしてから名札で足す、箱詰めでまとめてから金の皿で掛ける。' }),
@@ -779,7 +799,7 @@ function showPlan() {
       el('td', { text: `${o.day}日目・${o.slot + 1}` }),
       el('td', { class: 'num', text: String((RULES[o.rule]?.items ? RULES[o.rule].items(o.items) : o.items).length) }),
       el('td', { class: 'num', text: fmt(o.target) }),
-      el('td', { text: o.rule ? `大口：${RULES[o.rule].name}（${RULES[o.rule].text}）` : o.theme ? `${itemName(o.theme)}が多め` : '' }),
+      el('td', { text: o.rule ? `大口：${RULES[o.rule].name}（${ruleText(o.rule, run.factory)}）` : o.theme ? `${itemName(o.theme)}が多め` : '' }),
       el('td', { class: 'num', text: h ? `${fmt(h.total)} ${h.ok ? '○' : '×'}` : '' }),
     );
   });
@@ -815,11 +835,14 @@ function backButton() {
 
 // お菓子の作り方（加工の機械・混ぜ鍋のレシピ）
 const MAKER_TEXT = { flour: ['mill', '小麦から'], bread: ['oven', '小麦粉から'], cookie: ['oven', '生地から'], roastBerry: ['oven', 'いちごから'], cream: ['whisk', '牛乳から'], icecream: ['churner', '牛乳・クリームから'], shaved: ['shaver', '氷から'], roasted: ['roaster', 'カカオから'], crushed: ['roaster', 'ナッツから'], choco: ['chocoPot', '焙煎カカオから'], box: ['boxer', '3個をまとめて'], mix: ['mixer', 'レシピのない2個から'] };
-function howMade(kind) {
+// 作り方（その工場で作れる道だけ。fid が無ければ全部）
+function howMade(kind, fid) {
   const ways = [];
+  const f = fid ? FACTORIES[fid] : null;
+  const have = f ? new Set([...bookItems(fid).raw, ...bookItems(fid).made]) : null;
   const mk = MAKER_TEXT[kind];
-  if (mk && MACHINES[mk[0]]) ways.push(`${mk[1]}${MACHINES[mk[0]].name}で`);
-  for (const r of MIX_RECIPES) if (r.out === kind) ways.push(`混ぜ鍋で ${itemName(r.a)}＋${itemName(r.b)}`);
+  if (mk && MACHINES[mk[0]] && (!f || f.machines.includes(mk[0]))) ways.push(`${mk[1]}${MACHINES[mk[0]].name}で`);
+  for (const r of MIX_RECIPES) if (r.out === kind && (!have || (have.has(r.a) && have.has(r.b)))) ways.push(`混ぜ鍋で ${itemName(r.a)}＋${itemName(r.b)}`);
   return ways;
 }
 
@@ -889,7 +912,7 @@ function showBook(fid, tab) {
         el('div', {},
           el('b', { text: seen ? d.name : '？？？' }),
           seen ? el('span', { class: 'quiet', text: `　印：${d.tags.length ? d.tags.map((t) => TAG_NAMES[t]).join('・') : 'なし'}` }) : null,
-          el('div', { class: 'quiet', text: `作り方：${howMade(k).join('／') || '-'}` }),
+          el('div', { class: 'quiet', text: `作り方：${howMade(k, fid).join('／') || '-'}` }),
         )));
     }
   }
@@ -942,7 +965,24 @@ function startRun(factory, stars) {
     app.meta.helpShown = true;
     save();
     showHelp();
+  } else if (FACTORIES[factory].rule && !app.meta.introDone?.[factory]) {
+    (app.meta.introDone ??= {})[factory] = true;
+    save();
+    showFactoryIntro(factory);
   }
+}
+
+// 新しい工場を初めて始めたときに1回だけ：工場の決まりと材料
+function showFactoryIntro(fid) {
+  const f = FACTORIES[fid];
+  const fr = FACTORY_RULES[f.rule];
+  openDialog(`${f.name}へようこそ`, [
+    el('div', { class: 'title-items', html: f.items.map(([k]) => itemSvg(k, 40)).join('') }),
+    el('p', { text: `材料：${f.items.map(([k]) => itemName(k)).join('・')}` }),
+    el('p', {}, el('b', { text: `工場の決まり：${fr.name}` })),
+    el('p', { text: fr.text }),
+    el('p', { class: 'quiet', text: 'この工場だけの機械が店に出る。図鑑の「機械」で、工場を切り替えて見られる。' }),
+  ], [el('button', { type: 'button', class: 'big', 'data-act': 'close' }, 'はじめる')]);
 }
 
 // ───── 押したとき ─────

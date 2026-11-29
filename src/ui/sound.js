@@ -54,6 +54,8 @@ const SOUNDS = {
 };
 
 // 同じ音は短い間に重ねない（流している間に鳴りすぎないように）
+const BUSY = new Set(['work', 'mul', 'ship']);
+let busyAt = -1e9;
 const GAP = { work: 70, mul: 90, ship: 60, tap: 40 };
 
 export function play(name) {
@@ -62,6 +64,11 @@ export function play(name) {
   if (ctx.state === 'suspended') ctx.resume().catch(() => {});
   const now = performance.now();
   if (GAP[name] && now - (lastAt[name] ?? -1e9) < GAP[name]) return;
+  // 流している間の音（働く・掛ける・出荷）は、合わせて 90ms に1つまで
+  if (BUSY.has(name)) {
+    if (now - busyAt < 90) return;
+    busyAt = now;
+  }
   lastAt[name] = now;
   try {
     SOUNDS[name]?.();
