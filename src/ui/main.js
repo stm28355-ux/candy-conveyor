@@ -429,6 +429,13 @@ function buySelected(mode) {
   const merged = R.machines(run).find(({ m }) => m.id === id);
   app.sel = added ? { where: 'floor', r: added.r, c: added.c } : merged ? { where: 'floor', r: merged.r, c: merged.c } : null;
   afterChange();
+  // 置いたマスを弾ませる。合体なら金色に光らせる（クラスはつけ外ししない）
+  const at = app.sel;
+  const ce = at ? cellEl(at.r, at.c) : null;
+  if (ce) {
+    const isMerge = !added;
+    ce.animate([{ transform: 'scale(0.85)', boxShadow: isMerge ? '0 0 0 6px #f0c03a' : '0 3px 0 #2b1d22' }, { transform: 'scale(1.08)' }, { transform: 'scale(1)', boxShadow: '0 3px 0 #2b1d22' }], { duration: isMerge ? 420 : 240, easing: 'ease-out' });
+  }
 }
 
 // ドラッグで動かす
