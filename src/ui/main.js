@@ -85,6 +85,12 @@ function fitCell() {
   return cols;
 }
 
+// 見せる注文（流している間は、流す前の注文）
+function viewOrder() {
+  if (!app.run) return null;
+  return app.playing ? app.playingInfo.order : R.currentOrder(app.run);
+}
+
 // ───── 描く ─────
 function render() {
   fitCell();
@@ -177,13 +183,14 @@ function renderFloor() {
   const wrap = $('floor-wrap');
   wrap.style.width = `${W}px`;
   wrap.style.height = `${H}px`;
+  wrap.style.margin = `0 ${S * 0.6 + G}px`; // ラインの入口と出荷口の分
   app.line = linePoints(cols);
   const { hopper, exit, pts } = app.line;
   const all = [hopper, ...pts, exit].map((p) => `${p.x},${p.y}`).join(' ');
   belt.setAttribute('width', W);
   belt.setAttribute('height', H);
   belt.innerHTML = `<polyline class="belt-base" points="${all}" stroke-width="${S * 0.34}"/><polyline class="belt-lines" points="${all}" stroke-width="${S * 0.22}"/>`;
-  const o = R.currentOrder(run);
+  const o = viewOrder();
   const off = offCells(run, o);
   const stats = app.preview?.stats ?? {};
   for (let r = 0; r < ROWS; r++) {
@@ -231,8 +238,7 @@ function renderSides() {
 function renderControls() {
   const f = $('forecast');
   f.replaceChildren();
-  const run = app.run;
-  const o = run && R.currentOrder(run);
+  const o = viewOrder();
   const playBtn = $('btn-play');
   playBtn.disabled = !o || app.playing;
   $('btn-skip').disabled = !app.playing;
@@ -702,4 +708,4 @@ render();
 showTitle();
 
 // 確かめ用（ブラウザの道具から状態を見る）
-window.__cc = { app, R, get player() { return player; } };
+window.__cc = { app, R, get player() { return player; }, refresh: afterChange };
