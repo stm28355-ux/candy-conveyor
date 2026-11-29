@@ -537,8 +537,12 @@ function playOrder() {
     },
     onShip(v) {
       Sound.play('ship');
+      const prev = app.sales;
       app.sales += v;
       $('sales').textContent = fmt(app.sales);
+      // 桁が上がったときだけ出荷口の数字を大きく弾ませる（ふだんは小さく）
+      const big = String(Math.floor(app.sales)).length > String(Math.floor(prev)).length && app.sales >= 1000;
+      $('sales').animate([{ transform: 'scale(1)' }, { transform: big ? 'scale(1.35)' : 'scale(1.08)' }, { transform: 'scale(1)' }], { duration: big ? 360 : 140 });
     },
     onDone() {
       document.body.classList.remove('playing');
