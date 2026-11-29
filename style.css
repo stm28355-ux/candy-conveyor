@@ -224,3 +224,16 @@ button.danger { color: #a02c2c; border-color: #a02c2c; }
   .shop-head .grow.tip { display: flex; flex-basis: 100%; order: 9; }
   .shop-head .tip > span { white-space: normal; }
 }
+
+/* 画面の採点（工程4）の直し：的 32px 以上・文字 11px 以上・コントラスト 4.5 以上 */
+:root { --quiet: #bea79e; }
+.tools button, .speed button, .shop-head button, .detail .row button, .choice-row button { min-height: 32px; }
+.speed button { padding: 3px 10px; }
+.shop-head { height: 34px; }
+.shop-head .tip .tip-off { min-height: 26px; }
+.card .rar, .card .price { color: #7a4f1f; }
+.cell .lv, .cell .gain { font-size: clamp(11px, calc(var(--cell) * 0.14), 12px); background: rgba(43, 29, 34, 0.8); border-radius: 4px; padding: 0 3px; line-height: 1.35; }
+.cell .order-no { font-size: 11px; color: rgba(255, 255, 255, 0.6); }
+@media (max-width: 860px) {
+  .tools button, .speed button, .shop-head button, .detail .row button, .choice-row button, .dialog-foot button { min-height: 44px; }
+}
