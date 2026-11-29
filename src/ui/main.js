@@ -683,6 +683,7 @@ function helpFigure(mode) {
   const S = 44, G = 6, X0 = 46, Y0 = 8;
   const pos = (r, c) => [X0 + c * (S + G), Y0 + r * (S + G)];
   const cells = pathCells(3, 3);
+  let top = '';
   let svg = `<svg class="help-fig" viewBox="0 0 250 166" width="250" height="166" role="img" aria-label="${mode === 'line' ? 'ラインの順番の図' : '隣の図'}">`;
   for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
     const [x, y] = pos(r, c);
@@ -690,25 +691,26 @@ function helpFigure(mode) {
     const center = r === 1 && c === 1;
     const near = Math.abs(r - 1) + Math.abs(c - 1) === 1;
     const fill = mode === 'near' && center ? 'var(--accent2)' : mode === 'near' && near ? 'var(--accent)' : 'var(--floor2)';
-    svg += `<rect x="${x}" y="${y}" width="${S}" height="${S}" rx="6" fill="${fill}"/>`;
-    svg += `<text x="${x + S - 5}" y="${y + 13}" text-anchor="end" font-size="11" fill="var(--ink)">${n}</text>`;
+    top += `<rect x="${x}" y="${y}" width="${S}" height="${S}" rx="6" fill="${fill}"/>`;
+    const ink = mode === 'near' && (center || near) ? 'var(--ink)' : 'var(--text)';
+    top += `<text x="${x + S / 2}" y="${y + S / 2 + 6}" text-anchor="middle" font-size="17" font-weight="bold" fill="${ink}">${n}</text>`;
   }
   if (mode === 'line') {
     const pts = cells.map(({ r, c }) => pos(r, c).map((v) => v + S / 2));
     const first = pts[0], last = pts[pts.length - 1];
     const all = [[first[0] - S / 2 - 14, first[1]], ...pts, [last[0] + S / 2 + 14, last[1]]];
-    svg += `<polyline points="${all.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--text)" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4" opacity="0.85"/>`;
+    svg += `<polyline points="${all.map((p) => p.join(',')).join(' ')}" fill="none" stroke="var(--accent2)" stroke-width="3" stroke-linejoin="round" stroke-dasharray="6 4"/>`;
     svg += `<text x="4" y="${first[1] - 10}" font-size="11" fill="var(--sub)">入口</text>`;
     svg += `<text x="246" y="${last[1] - 10}" text-anchor="end" font-size="11" fill="var(--sub)">出荷口</text>`;
   } else {
     const [cx, cy] = pos(1, 1).map((v) => v + S / 2);
     for (const [dr, dc] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      const x2 = cx + dc * (S / 2 + G + 10), y2 = cy + dr * (S / 2 + G + 10);
-      const x1 = cx + dc * 12, y1 = cy + dr * 12;
-      svg += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>`;
+      const x2 = cx + dc * (S / 2 + G + 9), y2 = cy + dr * (S / 2 + G + 9);
+      const x1 = cx + dc * (S / 2 - 5), y1 = cy + dr * (S / 2 - 5);
+      top += `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>`;
     }
   }
-  return el('div', { class: 'help-fig-wrap', html: svg + '</svg>' });
+  return el('div', { class: 'help-fig-wrap', html: svg + top + '</svg>' });
 }
 
 function showHelp() {
@@ -890,6 +892,7 @@ function showSettings() {
 
 function startRun(factory, stars) {
   app.run = R.newRun({ factory, stars });
+  for (const id of BALANCE.startMachines) app.meta.seen.m[id] = true;
   app.sel = null;
   closeDialog();
   afterChange();
