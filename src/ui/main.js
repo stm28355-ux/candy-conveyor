@@ -122,6 +122,7 @@ function renderTop() {
     el('span', { class: 'chip', text: `${FACTORIES[run.factory].name} ★${run.stars}` }),
     el('span', { class: 'chip', text: `${o ? o.day : BALANCE.days}日目 / ${BALANCE.days}` }),
     el('span', { class: 'chip', text: `注文 ${o ? o.slot + 1 : 3} / 3` }),
+    el('span', { class: 'chip', title: '同じ番号で始めると、注文と店の並びが同じになる', text: `番号 ${run.seed}` }),
   );
   $('coins').textContent = `コイン ${app.playing ? app.playingInfo.coins : run.coins}`;
 }
@@ -432,7 +433,6 @@ function clickCell(r, c) {
   }
   app.sel = m ? { where: 'floor', r, c } : null;
   render();
-  if (m && window.innerWidth <= 860) $('detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function buySelected(mode) {
@@ -675,12 +675,15 @@ function showEnd() {
   app.run = null;
   save();
   openDialog(won ? '周回のまとめ：全部届けた！' : '周回のまとめ', [
-    el('p', { text: `${FACTORIES[finished.factory].name} ★${finished.stars}：届けた注文 ${reached} / 15` }),
+    el('p', { text: `${FACTORIES[finished.factory].name} ★${finished.stars}・番号 ${finished.seed}：届けた注文 ${reached} / 15` }),
     finished.newStar ? el('p', { text: `★${finished.stars + 1} が開いた（目標が上がる）` }) : null,
     finished.newFactory ? el('p', { text: `${FACTORIES[FACTORIES[finished.factory].next].name}が開いた` }) : null,
     top.length ? el('p', { text: `よく働いた機械：${top.map(([id, g]) => `${MACHINES[id].name}（+${fmt(g)}）`).join('、')}` }) : null,
     el('table', {}, el('tr', {}, el('th', { text: '注文' }), el('th', { class: 'num', text: '売上' }), el('th', { class: 'num', text: '目標' }), el('th', { text: '' })), rows),
-  ], [el('button', { type: 'button', class: 'big', 'data-act': 'title' }, 'タイトルへ')], { noClose: true });
+  ], [
+    el('button', { type: 'button', 'data-act': 'start', 'data-factory': finished.factory, 'data-stars': finished.stars, 'data-seed': finished.seed }, `同じ番号（${finished.seed}）でもう一度`),
+    el('button', { type: 'button', class: 'big', 'data-act': 'title' }, 'タイトルへ'),
+  ], { noClose: true });
 }
 
 // ───── ダイアログ ─────
@@ -736,6 +739,11 @@ function showTitle() {
     );
     body.push(card);
   }
+  body.push(el('div', { class: 'factory-card' },
+    el('b', { text: '周回の番号を決めて始める' }),
+    el('div', { class: 'quiet', text: '同じ番号・同じ工場と★なら、注文・大口の決まり・店に出る機械（入れ替えも含む）が毎回同じになる。空のままなら毎回ちがう番号' }),
+    el('div', { class: 'choice-row' }, el('input', { id: 'seed-input', type: 'text', inputmode: 'numeric', placeholder: '例 12345', value: app.seedText ?? '', style: { font: 'inherit', padding: '4px 8px', width: '160px' } })),
+  ));
   body.push(el('p', { class: 'quiet', text: `版 ${VERSION}・周回 ${meta.runs}回・全部届けた ${meta.wins}回` }));
   for (const [act, label] of [['help', '遊び方'], ['settings', '設定'], ['records', '記録'], ['book', '図鑑']]) foot.unshift(el('button', { type: 'button', 'data-act': act, 'data-from': 'title' }, label));
   app.from = null;
@@ -964,8 +972,16 @@ function showSettings() {
   ], [backButton()]);
 }
 
-function startRun(factory, stars) {
-  app.run = R.newRun({ factory, stars });
+// タイトルの欄の番号（数字だけ。空なら null）
+function seedFromInput() {
+  const v = document.getElementById('seed-input')?.value.trim() ?? '';
+  app.seedText = v;
+  if (!/^\d{1,9}$/.test(v)) return null;
+  return Number(v);
+}
+
+function startRun(factory, stars, seed = null) {
+  app.run = R.newRun(seed === null ? { factory, stars } : { factory, stars, seed });
   for (const id of BALANCE.startMachines) app.meta.seen.m[id] = true;
   app.sel = null;
   closeDialog();
@@ -1015,9 +1031,7 @@ document.addEventListener('click', (ev) => {
       }
     }
     app.sel = { where: 'shop', i };
-    render();
-    if (window.innerWidth <= 860) $('detail').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    return;
+    return render();
   }
   const act = t.dataset.act;
   const run = app.run;
@@ -1053,8 +1067,9 @@ document.addEventListener('click', (ev) => {
     case 'start': {
       const fac = t.dataset.factory;
       const st = Number(t.dataset.stars);
-      if (app.run && !app.run.result) return confirmDialog('新しくはじめる', '今の周回は消えます（記録は残りません）。新しくはじめますか？', 'はじめる', () => startRun(fac, st), 'title');
-      return startRun(fac, st);
+      const sd = t.dataset.seed !== undefined ? Number(t.dataset.seed) : seedFromInput();
+      if (app.run && !app.run.result) return confirmDialog('新しくはじめる', '今の周回は消えます（記録は残りません）。新しくはじめますか？', 'はじめる', () => startRun(fac, st, sd), 'title');
+      return startRun(fac, st, sd);
     }
     case 'help': return showHelp();
     case 'book': return showBook(t.dataset.factory, t.dataset.tab);
